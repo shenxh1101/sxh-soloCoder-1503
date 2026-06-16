@@ -51,10 +51,17 @@ export interface PurchaseRecord {
   createdAt: string;
 }
 
+export interface BatchUsedItem {
+  batchId: string;
+  quantity: number;
+  purchasePrice: number;
+}
+
 export interface SalesRecord {
   id: string;
   productId: string;
   batchId?: string;
+  batchesUsed?: BatchUsedItem[];
   productName: string;
   category: ProductCategory;
   quantity: number;
@@ -74,6 +81,13 @@ export interface SystemSettings {
   updatedAt: string;
 }
 
+export interface DailyTrendItem {
+  date: string;
+  sales: number;
+  cost: number;
+  profit: number;
+}
+
 export interface WeeklyReportData {
   topSales: {
     productName: string;
@@ -90,9 +104,11 @@ export interface WeeklyReportData {
     profit: number;
     sales: number;
   }[];
+  dailyTrend: DailyTrendItem[];
   totalSales: number;
   totalProfit: number;
   totalItems: number;
+  totalCost: number;
 }
 
 export interface DashboardData {

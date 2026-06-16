@@ -30,9 +30,11 @@ function computeReport(records: SalesRecord[]): WeeklyReportData {
     string,
     { category: any; categoryName: string; quantity: number; profit: number; sales: number }
   >();
+  const dailyMap = new Map<string, { date: string; sales: number; cost: number; profit: number }>();
   let totalSales = 0;
   let totalProfit = 0;
   let totalItems = 0;
+  let totalCost = 0;
 
   records.forEach((r) => {
     salesByProduct.set(r.productName, (salesByProduct.get(r.productName) || 0) + r.quantity);
@@ -52,9 +54,19 @@ function computeReport(records: SalesRecord[]): WeeklyReportData {
     cat.profit += r.profit;
     cat.sales += r.totalAmount;
 
+    const dateKey = r.saleDate.slice(0, 10);
+    if (!dailyMap.has(dateKey)) {
+      dailyMap.set(dateKey, { date: dateKey, sales: 0, cost: 0, profit: 0 });
+    }
+    const day = dailyMap.get(dateKey)!;
+    day.sales += r.totalAmount;
+    day.cost += r.costPrice * r.quantity;
+    day.profit += r.profit;
+
     totalSales += r.totalAmount;
     totalProfit += r.profit;
     totalItems += r.quantity;
+    totalCost += r.costPrice * r.quantity;
   });
 
   const topSales = Array.from(salesByProduct.entries())
@@ -68,8 +80,9 @@ function computeReport(records: SalesRecord[]): WeeklyReportData {
     .slice(0, 5);
 
   const categoryStats = Array.from(categoryMap.values()).sort((a, b) => b.sales - a.sales);
+  const dailyTrend = Array.from(dailyMap.values()).sort((a, b) => a.date.localeCompare(b.date));
 
-  return { topSales, topProfit, categoryStats, totalSales, totalProfit, totalItems };
+  return { topSales, topProfit, categoryStats, dailyTrend, totalSales, totalProfit, totalItems, totalCost };
 }
 
 export const useSalesStore = create<SalesStore>((set, get) => ({

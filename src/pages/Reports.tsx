@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell,
-  PieChart, Pie, Legend
+  PieChart, Pie, Legend, LineChart, Line, Area, ComposedChart
 } from 'recharts';
 import {
-  BarChart3, TrendingUp, DollarSign, Package, Calendar, PieChart as PieChartIcon
+  BarChart3, TrendingUp, DollarSign, Package, Calendar, PieChart as PieChartIcon, TrendingDown
 } from 'lucide-react';
 import { useSalesStore } from '@/store/useSalesStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
@@ -179,6 +179,117 @@ export default function Reports() {
             </div>
           </div>
         </div>
+      </div>
+
+      <div className="bg-white rounded-2xl p-6 shadow-sm">
+        <h2 className="text-lg font-semibold text-gray-800 mb-6 flex items-center gap-2">
+          <TrendingUp className="w-5 h-5 text-blue-500" />
+          每日销售 & 利润趋势
+        </h2>
+
+        {reportData?.dailyTrend && reportData.dailyTrend.length > 0 ? (
+          <div className="h-80">
+            <ResponsiveContainer width="100%" height="100%">
+              <ComposedChart
+                data={reportData.dailyTrend}
+                margin={{ top: 20, right: 30, left: 20, bottom: 20 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                <XAxis
+                  dataKey="date"
+                  tick={{ fontSize: 12 }}
+                  tickFormatter={(value) => value.slice(5)}
+                />
+                <YAxis tick={{ fontSize: 12 }} />
+                <Tooltip
+                  formatter={(value: number, name: string) => {
+                    const labels: Record<string, string> = {
+                      sales: '销售额',
+                      cost: '成本',
+                      profit: '利润',
+                    };
+                    return [`¥${value.toFixed(2)}`, labels[name] || name];
+                  }}
+                  labelFormatter={(label) => `日期：${label}`}
+                />
+                <Legend />
+                <Area
+                  type="monotone"
+                  dataKey="sales"
+                  stroke="#FF7A00"
+                  fill="#FF7A00"
+                  fillOpacity={0.15}
+                  strokeWidth={2}
+                  name="销售额"
+                  animationDuration={1000}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="cost"
+                  stroke="#6B7280"
+                  fill="#9CA3AF"
+                  fillOpacity={0.1}
+                  strokeWidth={1.5}
+                  strokeDasharray="5 5"
+                  name="成本"
+                  animationDuration={1000}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="profit"
+                  stroke="#10B981"
+                  strokeWidth={2.5}
+                  dot={{ r: 4, fill: '#10B981' }}
+                  activeDot={{ r: 6 }}
+                  name="利润"
+                  animationDuration={1000}
+                />
+              </ComposedChart>
+            </ResponsiveContainer>
+          </div>
+        ) : (
+          <div className="h-64 flex items-center justify-center text-gray-400">
+            <div className="text-center">
+              <TrendingUp className="w-12 h-12 mx-auto mb-2 opacity-50" />
+              <p>暂无每日数据</p>
+            </div>
+          </div>
+        )}
+
+        {reportData?.dailyTrend && reportData.dailyTrend.length > 0 && (
+          <div className="grid grid-cols-3 gap-4 mt-4 pt-4 border-t border-gray-100">
+            <div className="text-center">
+              <p className="text-xs text-gray-500 mb-1">最高销售额</p>
+              <p className="text-xl font-bold text-orange-600">
+                ¥{Math.max(...reportData.dailyTrend.map((d) => d.sales)).toFixed(2)}
+              </p>
+              <p className="text-xs text-gray-400 mt-1">
+                {reportData.dailyTrend.find(
+                  (d) => d.sales === Math.max(...reportData.dailyTrend.map((d) => d.sales))
+                )?.date}
+              </p>
+            </div>
+            <div className="text-center">
+              <p className="text-xs text-gray-500 mb-1">最高利润</p>
+              <p className="text-xl font-bold text-green-600">
+                ¥{Math.max(...reportData.dailyTrend.map((d) => d.profit)).toFixed(2)}
+              </p>
+              <p className="text-xs text-gray-400 mt-1">
+                {reportData.dailyTrend.find(
+                  (d) => d.profit === Math.max(...reportData.dailyTrend.map((d) => d.profit))
+                )?.date}
+              </p>
+            </div>
+            <div className="text-center">
+              <p className="text-xs text-gray-500 mb-1">平均利润率</p>
+              <p className="text-xl font-bold text-purple-600">
+                {reportData.dailyTrend.reduce((s, d) => s + (d.sales > 0 ? d.profit / d.sales : 0), 0) / reportData.dailyTrend.length * 100 < 0
+                  ? '-'
+                  : ((reportData.dailyTrend.reduce((s, d) => s + (d.sales > 0 ? d.profit / d.sales : 0), 0) / reportData.dailyTrend.length) * 100).toFixed(1)}%
+              </p>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

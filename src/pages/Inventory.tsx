@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Search, Filter, Warehouse, AlertTriangle, Edit2, Trash2, ChevronDown, ChevronUp } from 'lucide-react';
+import { Search, Filter, Warehouse, AlertTriangle, Edit2, Trash2, ChevronDown, ChevronUp, Settings, TrendingDown } from 'lucide-react';
 import Modal from '@/components/Modal';
 import { useProductStore } from '@/store/useProductStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
@@ -9,7 +9,7 @@ import { getDaysRemaining, isExpired } from '@/utils/date';
 import { cn } from '@/lib/utils';
 
 export default function Inventory() {
-  const { products, loadProducts, updateProduct, deleteProduct, getProductStock } = useProductStore();
+  const { products, loadProducts, updateProduct, deleteProduct, getProductStock, adjustBatchQuantity } = useProductStore();
   const { settings, loadSettings } = useSettingsStore();
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<ProductCategory | 'all'>('all');
@@ -17,6 +17,8 @@ export default function Inventory() {
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState<string | null>(null);
   const [expandedProduct, setExpandedProduct] = useState<string | null>(null);
+  const [adjustingBatch, setAdjustingBatch] = useState<{ product: Product; batch: ProductBatch } | null>(null);
+  const [adjustQty, setAdjustQty] = useState('');
   const [editForm, setEditForm] = useState({
     name: '',
     sellingPrice: '',
@@ -80,6 +82,38 @@ export default function Inventory() {
   const handleDelete = (id: string) => {
     deleteProduct(id);
     setShowDeleteConfirm(null);
+  };
+
+  const openAdjustModal = (product: Product, batch: ProductBatch, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setAdjustingBatch({ product, batch });
+    setAdjustQty(batch.quantity.toString());
+  };
+
+  const handleAdjustSubmit = () => {
+    if (!adjustingBatch) return;
+    const qty = parseInt(adjustQty);
+    if (isNaN(qty) || qty < 0) {
+      alert('请输入有效的数量（不能为负）');
+      return;
+    }
+    const result = adjustBatchQuantity(adjustingBatch.product.id, adjustingBatch.batch.id, qty);
+    if (!result.success) {
+      alert(result.message || '调整失败');
+      return;
+    }
+    setAdjustingBatch(null);
+  };
+
+  const handleLoss = () => {
+    if (!adjustingBatch) return;
+    if (!confirm('确定要将此批次全部报损吗？报损后数量归零，不可恢复。')) return;
+    const result = adjustBatchQuantity(adjustingBatch.product.id, adjustingBatch.batch.id, 0);
+    if (!result.success) {
+      alert(result.message || '报损失败');
+      return;
+    }
+    setAdjustingBatch(null);
   };
 
   const getBatchStatus = (batch: ProductBatch) => {
@@ -253,16 +287,35 @@ export default function Inventory() {
                               {sortedBatches.map((batch) => {
                                 const bs = getBatchStatus(batch);
                                 return (
-                                  <div key={batch.id} className="bg-white rounded-lg p-3 border border-gray-200">
+                                  <div key={batch.id} className="bg-white rounded-lg p-3 border border-gray-200 relative">
                                     <div className="flex items-center justify-between mb-2">
                                       <span className="text-xs text-gray-500">批次号 {batch.id.slice(0, 8)}</span>
                                       <span className={cn('px-2 py-0.5 rounded-full text-xs font-medium', bs.class)}>{bs.label}</span>
                                     </div>
-                                    <div className="grid grid-cols-2 gap-2 text-sm">
+                                    <div className="grid grid-cols-2 gap-2 text-sm mb-3">
                                       <div><span className="text-gray-500">数量：</span><span className="font-medium text-gray-800">{batch.quantity} 件</span></div>
                                       <div><span className="text-gray-500">进价：</span><span className="font-medium text-gray-800">¥{batch.purchasePrice.toFixed(2)}</span></div>
                                       <div><span className="text-gray-500">进货：</span><span className="text-gray-700">{batch.purchaseDate}</span></div>
                                       <div><span className="text-gray-500">到期：</span><span className="text-gray-700">{batch.expiryDate}</span></div>
+                                    </div>
+                                    <div className="flex gap-2 pt-2 border-t border-gray-100">
+                                      <button
+                                        onClick={(e) => openAdjustModal(product, batch, e)}
+                                        className="flex-1 py-1.5 text-xs bg-gray-50 text-gray-600 rounded-md hover:bg-gray-100 transition-colors flex items-center justify-center gap-1"
+                                      >
+                                        <Settings className="w-3 h-3" />盘点调整
+                                      </button>
+                                      <button
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          if (confirm('确定报损此批次？数量将归零')) {
+                                            adjustBatchQuantity(product.id, batch.id, 0);
+                                          }
+                                        }}
+                                        className="flex-1 py-1.5 text-xs bg-red-50 text-red-600 rounded-md hover:bg-red-100 transition-colors flex items-center justify-center gap-1"
+                                      >
+                                        <TrendingDown className="w-3 h-3" />报损
+                                      </button>
                                     </div>
                                   </div>
                                 );
@@ -358,6 +411,69 @@ export default function Inventory() {
               </button>
             </div>
           </form>
+        )}
+      </Modal>
+
+      <Modal
+        isOpen={!!adjustingBatch}
+        onClose={() => setAdjustingBatch(null)}
+        title="调整批次数量"
+        size="sm"
+      >
+        {adjustingBatch && (
+          <div className="space-y-5">
+            <div className="bg-gray-50 rounded-xl p-4">
+              <p className="font-medium text-gray-800">{adjustingBatch.product.name}</p>
+              <p className="text-xs text-gray-500 mt-1">批次 {adjustingBatch.batch.id.slice(0, 8)} · {adjustingBatch.batch.expiryDate} 到期</p>
+              <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
+                <div><span className="text-gray-500">当前数量：</span><span className="font-medium">{adjustingBatch.batch.quantity} 件</span></div>
+                <div><span className="text-gray-500">进价：</span><span>¥{adjustingBatch.batch.purchasePrice.toFixed(2)}</span></div>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">调整后数量</label>
+              <input
+                type="number"
+                min="0"
+                value={adjustQty}
+                onChange={(e) => setAdjustQty(e.target.value)}
+                className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-orange-500 text-center text-xl font-bold"
+                required
+              />
+              <p className="text-xs text-gray-500 mt-2 text-center">
+                差额：
+                {parseInt(adjustQty) - adjustingBatch.batch.quantity > 0 ? '+' : ''}
+                {parseInt(adjustQty) - adjustingBatch.batch.quantity} 件
+                {!isNaN(parseInt(adjustQty)) && (
+                  <span className="text-gray-400 ml-1">
+                    ({parseInt(adjustQty) - adjustingBatch.batch.quantity > 0 ? '盘盈' : parseInt(adjustQty) - adjustingBatch.batch.quantity < 0 ? '盘亏' : '无变化'})
+                  </span>
+                )}
+              </p>
+            </div>
+
+            <div className="flex gap-3 pt-2">
+              <button
+                onClick={handleLoss}
+                className="py-3 px-4 border border-red-200 text-red-600 rounded-xl font-medium hover:bg-red-50 transition-colors text-sm"
+              >
+                全部报损
+              </button>
+              <button
+                onClick={() => setAdjustingBatch(null)}
+                className="flex-1 py-3 border border-gray-300 text-gray-700 rounded-xl font-medium hover:bg-gray-50 transition-colors"
+              >
+                取消
+              </button>
+              <button
+                onClick={handleAdjustSubmit}
+                className="flex-1 py-3 bg-gradient-to-r from-orange-500 to-orange-600 text-white rounded-xl font-medium hover:shadow-lg hover:shadow-orange-200 transition-all"
+              >
+                确认调整
+              </button>
+            </div>
+          </div>
         )}
       </Modal>
 

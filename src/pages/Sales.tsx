@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search, Filter, ShoppingCart, Minus, Plus, Check, DollarSign, Package, Tag } from 'lucide-react';
+import { Search, Filter, ShoppingCart, Minus, Plus, Check, DollarSign, Package, Tag, ChevronDown, ChevronRight, Layers } from 'lucide-react';
 import Modal from '@/components/Modal';
 import ProductCard from '@/components/ProductCard';
 import { useProductStore } from '@/store/useProductStore';
@@ -22,6 +22,7 @@ export default function Sales() {
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [saleQuantity, setSaleQuantity] = useState(1);
   const [showSuccess, setShowSuccess] = useState(false);
+  const [expandedRecordId, setExpandedRecordId] = useState<string | null>(null);
 
   useEffect(() => {
     loadProducts();
@@ -75,6 +76,7 @@ export default function Sales() {
     addSalesRecord({
       productId: selectedProduct.id,
       batchId: mainBatch?.batchId,
+      batchesUsed: op.batchesUsed,
       productName: selectedProduct.name,
       category: selectedProduct.category,
       quantity: saleQuantity,
@@ -107,6 +109,7 @@ export default function Sales() {
     addSalesRecord({
       productId: product.id,
       batchId: mainBatch?.batchId,
+      batchesUsed: op.batchesUsed,
       productName: product.name,
       category: product.category,
       quantity: 1,
@@ -238,38 +241,98 @@ export default function Sales() {
               </thead>
               <tbody>
                 {filteredRecords.length > 0 ? (
-                  filteredRecords.map((record: SalesRecord, index: number) => (
-                    <tr
-                      key={record.id}
-                      className={cn(
-                        'border-b border-gray-50 hover:bg-gray-50 transition-colors',
-                        index % 2 === 0 ? 'bg-white' : 'bg-gray-50/30'
-                      )}
-                    >
-                      <td className="py-4 px-4">
-                        <span className="font-medium text-gray-800">{record.productName}</span>
-                        {record.isPromotion && (
-                          <span className="ml-2 px-2 py-0.5 bg-red-100 text-red-600 rounded-full text-xs inline-flex items-center gap-1">
-                            <Tag className="w-3 h-3" />促销
-                          </span>
+                  filteredRecords.map((record: SalesRecord, index: number) => {
+                    const isExpanded = expandedRecordId === record.id;
+                    const hasBatches = record.batchesUsed && record.batchesUsed.length > 0;
+                    return (
+                      <>
+                        <tr
+                          key={record.id}
+                          onClick={() => hasBatches && setExpandedRecordId(isExpanded ? null : record.id)}
+                          className={cn(
+                            'border-b border-gray-50 transition-colors cursor-pointer',
+                            index % 2 === 0 ? 'bg-white' : 'bg-gray-50/30',
+                            isExpanded ? 'bg-orange-50/50' : 'hover:bg-gray-50'
+                          )}
+                        >
+                          <td className="py-4 px-4">
+                            <div className="flex items-center gap-2">
+                              {hasBatches ? (
+                                isExpanded ? (
+                                  <ChevronDown className="w-4 h-4 text-orange-500 flex-shrink-0" />
+                                ) : (
+                                  <ChevronRight className="w-4 h-4 text-gray-400 flex-shrink-0" />
+                                )
+                              ) : (
+                                <span className="w-4 flex-shrink-0" />
+                              )}
+                              <span className="font-medium text-gray-800">{record.productName}</span>
+                              {record.isPromotion && (
+                                <span className="ml-2 px-2 py-0.5 bg-red-100 text-red-600 rounded-full text-xs inline-flex items-center gap-1">
+                                  <Tag className="w-3 h-3" />促销
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="py-4 px-4">
+                            <span className="px-3 py-1 bg-green-100 text-green-700 rounded-full text-sm font-medium">
+                              {categoryLabels[record.category]}
+                            </span>
+                          </td>
+                          <td className="py-4 px-4 text-gray-700">
+                            <span className="flex items-center gap-1">
+                              {record.quantity} 件
+                              {hasBatches && (
+                                <span className="text-xs text-gray-400">({record.batchesUsed.length} 批次)</span>
+                              )}
+                            </span>
+                          </td>
+                          <td className="py-4 px-4 text-gray-700">¥{record.unitPrice.toFixed(2)}</td>
+                          <td className="py-4 px-4">
+                            <span className="font-semibold text-orange-600">¥{record.totalAmount.toFixed(2)}</span>
+                          </td>
+                          <td className="py-4 px-4">
+                            <span className="font-semibold text-green-600">¥{record.profit.toFixed(2)}</span>
+                          </td>
+                          <td className="py-4 px-4 text-gray-500 text-sm">{formatDateTime(record.createdAt)}</td>
+                        </tr>
+                        {isExpanded && hasBatches && (
+                          <tr key={`${record.id}-detail`} className="bg-orange-50/30">
+                            <td colSpan={7} className="py-0">
+                              <div className="px-6 py-4">
+                                <p className="text-sm font-medium text-gray-700 mb-3 flex items-center gap-2">
+                                  <Layers className="w-4 h-4 text-orange-500" />
+                                  批次扣减明细（按 FEFO 优先扣最早到期）
+                                </p>
+                                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                                  {record.batchesUsed!.map((bu, i) => (
+                                    <div key={bu.batchId} className="bg-white rounded-lg p-3 border border-orange-100 shadow-sm">
+                                      <div className="flex items-center justify-between mb-2">
+                                        <span className="text-xs text-gray-500">批次 {bu.batchId.slice(0, 8)}</span>
+                                        <span className="text-xs bg-orange-100 text-orange-600 px-2 py-0.5 rounded-full font-medium">
+                                          第 {i + 1} 扣
+                                        </span>
+                                      </div>
+                                      <div className="grid grid-cols-2 gap-1 text-sm">
+                                        <div><span className="text-gray-500">数量：</span><span className="font-medium">{bu.quantity} 件</span></div>
+                                        <div><span className="text-gray-500">进价：</span><span>¥{bu.purchasePrice.toFixed(2)}</span></div>
+                                        <div className="col-span-2"><span className="text-gray-500">成本：</span><span className="text-green-600 font-medium">¥{(bu.quantity * bu.purchasePrice).toFixed(2)}</span></div>
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                                <div className="mt-3 text-xs text-gray-500 flex flex-wrap gap-4">
+                                  <span>总成本：<strong className="text-gray-700">¥{(record.costPrice * record.quantity).toFixed(2)}</strong></span>
+                                  <span>总利润：<strong className="text-green-600">¥{record.profit.toFixed(2)}</strong></span>
+                                  <span>利润率：<strong className="text-orange-600">{record.totalAmount > 0 ? ((record.profit / record.totalAmount) * 100).toFixed(1) : '0'}%</strong></span>
+                                </div>
+                              </div>
+                            </td>
+                          </tr>
                         )}
-                      </td>
-                      <td className="py-4 px-4">
-                        <span className="px-3 py-1 bg-green-100 text-green-700 rounded-full text-sm font-medium">
-                          {categoryLabels[record.category]}
-                        </span>
-                      </td>
-                      <td className="py-4 px-4 text-gray-700">{record.quantity} 件</td>
-                      <td className="py-4 px-4 text-gray-700">¥{record.unitPrice.toFixed(2)}</td>
-                      <td className="py-4 px-4">
-                        <span className="font-semibold text-orange-600">¥{record.totalAmount.toFixed(2)}</span>
-                      </td>
-                      <td className="py-4 px-4">
-                        <span className="font-semibold text-green-600">¥{record.profit.toFixed(2)}</span>
-                      </td>
-                      <td className="py-4 px-4 text-gray-500 text-sm">{formatDateTime(record.createdAt)}</td>
-                    </tr>
-                  ))
+                      </>
+                    );
+                  })
                 ) : (
                   <tr>
                     <td colSpan={7} className="py-12 text-center text-gray-400">

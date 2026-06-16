@@ -10,6 +10,12 @@ interface StockOperationResult {
   avgCostPrice: number;
 }
 
+interface BatchAdjustResult {
+  success: boolean;
+  message?: string;
+  newQuantity?: number;
+}
+
 interface ProductStore {
   products: Product[];
   loadProducts: () => void;
@@ -21,6 +27,7 @@ interface ProductStore {
   deleteProduct: (id: string) => void;
   getProductStock: (productId: string) => number;
   consumeStockFEFO: (productId: string, quantity: number) => StockOperationResult;
+  adjustBatchQuantity: (productId: string, batchId: string, newQuantity: number, reason?: string) => BatchAdjustResult;
   getProductById: (id: string) => Product | undefined;
   getProductEarliestExpiry: (productId: string) => string | null;
 }
@@ -159,20 +166,27 @@ export const useProductStore = create<ProductStore>((set, get) => ({
     }
 
     const sortedBatches = [...product.batches].sort((a, b) => {
-      return new Date(a.expiryDate).getTime() - new Date(b.expiryDate).getTime();
+      const dA = new Date(a.expiryDate).getTime();
+      const dB = new Date(b.expiryDate).getTime();
+      if (dA !== dB) return dA - dB;
+      return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
     });
 
     const batchesUsed: { batchId: string; quantity: number; purchasePrice: number }[] = [];
     let remaining = quantity;
     let totalCost = 0;
+    const remainingBatches: ProductBatch[] = [];
 
-    const updatedBatches = product.batches.map((batch) => {
-      if (remaining <= 0) return batch;
-      const sorted = sortedBatches.find((sb) => sb.id === batch.id);
-      if (!sorted) return batch;
-      if (sorted.quantity <= 0) return batch;
+    for (const batch of sortedBatches) {
+      if (remaining <= 0) {
+        remainingBatches.push(batch);
+        continue;
+      }
+      if (batch.quantity <= 0) {
+        continue;
+      }
 
-      const take = Math.min(remaining, sorted.quantity);
+      const take = Math.min(remaining, batch.quantity);
       if (take > 0) {
         batchesUsed.push({
           batchId: batch.id,
@@ -181,14 +195,26 @@ export const useProductStore = create<ProductStore>((set, get) => ({
         });
         totalCost += take * batch.purchasePrice;
         remaining -= take;
-        return { ...batch, quantity: batch.quantity - take };
+
+        const left = batch.quantity - take;
+        if (left > 0) {
+          remainingBatches.push({ ...batch, quantity: left });
+        }
+      } else {
+        remainingBatches.push(batch);
       }
-      return batch;
-    }).filter((b) => b.quantity > 0);
+    }
+
+    const finalBatches = remainingBatches.sort((a, b) => {
+      const dA = new Date(a.expiryDate).getTime();
+      const dB = new Date(b.expiryDate).getTime();
+      if (dA !== dB) return dA - dB;
+      return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+    });
 
     const updated = products.map((p) =>
       p.id === productId
-        ? { ...p, batches: updatedBatches, updatedAt: new Date().toISOString() }
+        ? { ...p, batches: finalBatches, updatedAt: new Date().toISOString() }
         : p
     );
     saveProducts(updated);
@@ -200,6 +226,37 @@ export const useProductStore = create<ProductStore>((set, get) => ({
       totalCost,
       avgCostPrice: quantity > 0 ? totalCost / quantity : 0,
     };
+  },
+
+  adjustBatchQuantity: (productId, batchId, newQuantity, reason) => {
+    if (newQuantity < 0) {
+      return { success: false, message: '数量不能为负数' };
+    }
+    const { products } = get();
+    let found = false;
+    let finalQty = 0;
+    const updated = products.map((p) => {
+      if (p.id !== productId) return p;
+      const newBatches = p.batches
+        .map((b) => {
+          if (b.id === batchId) {
+            found = true;
+            finalQty = newQuantity;
+            return { ...b, quantity: newQuantity };
+          }
+          return b;
+        })
+        .filter((b) => b.quantity > 0);
+      return { ...p, batches: newBatches, updatedAt: new Date().toISOString() };
+    });
+
+    if (!found) {
+      return { success: false, message: '未找到该批次' };
+    }
+
+    saveProducts(updated);
+    set({ products: updated });
+    return { success: true, newQuantity: finalQty };
   },
 
   getProductById: (id) => {
