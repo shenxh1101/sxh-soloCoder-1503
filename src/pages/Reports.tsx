@@ -543,6 +543,7 @@ export default function Reports() {
                       <tr className="border-b border-gray-100">
                         <th className="text-left py-3 px-3 text-xs font-semibold text-gray-500">时间</th>
                         <th className="text-left py-3 px-3 text-xs font-semibold text-gray-500">商品</th>
+                        <th className="text-left py-3 px-3 text-xs font-semibold text-gray-500">批次号</th>
                         <th className="text-left py-3 px-3 text-xs font-semibold text-gray-500">类型</th>
                         <th className="text-left py-3 px-3 text-xs font-semibold text-gray-500">原数量</th>
                         <th className="text-left py-3 px-3 text-xs font-semibold text-gray-500">新数量</th>
@@ -556,6 +557,7 @@ export default function Reports() {
                         <tr key={rec.id} className="border-b border-gray-50 hover:bg-gray-50">
                           <td className="py-3 px-3 text-xs text-gray-500">{formatDateTime(rec.createdAt)}</td>
                           <td className="py-3 px-3 text-sm font-medium text-gray-800">{rec.productName}</td>
+                          <td className="py-3 px-3 text-xs text-gray-500 font-mono">{rec.batchId.slice(0, 8)}</td>
                           <td className="py-3 px-3">
                             <span className={cn(
                               'px-2 py-0.5 rounded-full text-xs font-medium',

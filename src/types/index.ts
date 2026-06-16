@@ -37,6 +37,8 @@ export interface Product {
   updatedAt: string;
 }
 
+export type PaymentStatus = 'paid' | 'partial' | 'unpaid';
+
 export interface PurchaseRecord {
   id: string;
   productId: string;
@@ -46,6 +48,9 @@ export interface PurchaseRecord {
   quantity: number;
   unitPrice: number;
   totalAmount: number;
+  supplier: string;
+  paymentStatus: PaymentStatus;
+  amountPaid: number;
   purchaseDate: string;
   expiryDate: string;
   createdAt: string;

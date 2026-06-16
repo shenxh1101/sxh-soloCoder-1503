@@ -6,6 +6,7 @@ import Sales from '@/pages/Sales';
 import Inventory from '@/pages/Inventory';
 import Expiry from '@/pages/Expiry';
 import Reports from '@/pages/Reports';
+import Reconciliation from '@/pages/Reconciliation';
 import Settings from '@/pages/Settings';
 
 export default function App() {
@@ -19,6 +20,7 @@ export default function App() {
           <Route path="/inventory" element={<Inventory />} />
           <Route path="/expiry" element={<Expiry />} />
           <Route path="/reports" element={<Reports />} />
+          <Route path="/reconciliation" element={<Reconciliation />} />
           <Route path="/settings" element={<Settings />} />
         </Route>
       </Routes>

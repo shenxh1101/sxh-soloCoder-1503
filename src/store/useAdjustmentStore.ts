@@ -12,6 +12,40 @@ interface AdjustmentStore {
   loadRecords: () => void;
   addRecord: (record: Omit<AdjustmentRecord, 'id' | 'createdAt'>) => void;
   getSummaryByRange: (range: ReportRange) => AdjustmentSummary;
+  getSummaryByMonth: (year: number, month: number) => AdjustmentSummary;
+}
+
+function summarize(records: AdjustmentRecord[]): AdjustmentSummary {
+  let totalLossQty = 0;
+  let totalLossCost = 0;
+  let totalSurplusQty = 0;
+  let totalSurplusCost = 0;
+  let totalDamageQty = 0;
+  let totalDamageCost = 0;
+
+  records.forEach((r) => {
+    if (r.type === 'damage') {
+      totalDamageQty += Math.abs(r.diff);
+      totalDamageCost += Math.abs(r.costImpact);
+    } else if (r.type === 'loss') {
+      totalLossQty += Math.abs(r.diff);
+      totalLossCost += Math.abs(r.costImpact);
+    } else if (r.type === 'surplus') {
+      totalSurplusQty += Math.abs(r.diff);
+      totalSurplusCost += Math.abs(r.costImpact);
+    }
+  });
+
+  return {
+    totalLossQty,
+    totalLossCost,
+    totalSurplusQty,
+    totalSurplusCost,
+    totalDamageQty,
+    totalDamageCost,
+    netImpact: totalSurplusCost - totalLossCost - totalDamageCost,
+    records,
+  };
 }
 
 export const useAdjustmentStore = create<AdjustmentStore>((set, get) => ({
@@ -52,36 +86,14 @@ export const useAdjustmentStore = create<AdjustmentStore>((set, get) => ({
         end = getEndOfWeek();
     }
     const filtered = records.filter((r) => isDateInRange(r.createdAt, start, end));
+    return summarize(filtered);
+  },
 
-    let totalLossQty = 0;
-    let totalLossCost = 0;
-    let totalSurplusQty = 0;
-    let totalSurplusCost = 0;
-    let totalDamageQty = 0;
-    let totalDamageCost = 0;
-
-    filtered.forEach((r) => {
-      if (r.type === 'damage') {
-        totalDamageQty += Math.abs(r.diff);
-        totalDamageCost += Math.abs(r.costImpact);
-      } else if (r.type === 'loss') {
-        totalLossQty += Math.abs(r.diff);
-        totalLossCost += Math.abs(r.costImpact);
-      } else if (r.type === 'surplus') {
-        totalSurplusQty += Math.abs(r.diff);
-        totalSurplusCost += Math.abs(r.costImpact);
-      }
-    });
-
-    return {
-      totalLossQty,
-      totalLossCost,
-      totalSurplusQty,
-      totalSurplusCost,
-      totalDamageQty,
-      totalDamageCost,
-      netImpact: totalSurplusCost - totalLossCost - totalDamageCost,
-      records: filtered,
-    };
+  getSummaryByMonth: (year, month) => {
+    const { records } = get();
+    const start = getStartOfMonth(new Date(year, month - 1));
+    const end = getEndOfMonth(new Date(year, month - 1));
+    const filtered = records.filter((r) => isDateInRange(r.createdAt, start, end));
+    return summarize(filtered);
   },
 }));

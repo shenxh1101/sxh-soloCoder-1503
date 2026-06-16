@@ -6,6 +6,7 @@ import {
   Warehouse,
   AlertTriangle,
   BarChart3,
+  Calculator,
   Settings,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -17,6 +18,7 @@ const menuItems = [
   { path: '/inventory', icon: Warehouse, label: '库存管理' },
   { path: '/expiry', icon: AlertTriangle, label: '过期提醒' },
   { path: '/reports', icon: BarChart3, label: '报表中心' },
+  { path: '/reconciliation', icon: Calculator, label: '月底对账' },
   { path: '/settings', icon: Settings, label: '系统设置' },
 ];
 

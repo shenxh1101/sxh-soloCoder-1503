@@ -1,23 +1,27 @@
 import { useEffect, useState } from 'react';
-import { Plus, Search, Filter, Calendar, Tag, DollarSign, Package } from 'lucide-react';
+import { Plus, Search, Filter, Calendar, Tag, DollarSign, Package, Truck, CreditCard, Users } from 'lucide-react';
 import Modal from '@/components/Modal';
 import { useProductStore } from '@/store/useProductStore';
 import { usePurchaseStore } from '@/store/usePurchaseStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
-import type { ProductCategory, PurchaseRecord } from '@/types';
+import type { ProductCategory, PurchaseRecord, PaymentStatus } from '@/types';
 import { categoryLabels } from '@/types';
 import { formatDate, formatDateTime } from '@/utils/date';
 import { cn } from '@/lib/utils';
 
 export default function Purchase() {
   const { products, loadProducts, addProduct, addBatch, getProductById, getProductStock } = useProductStore();
-  const { purchaseRecords, loadPurchaseRecords, addPurchaseRecord } = usePurchaseStore();
+  const { purchaseRecords, loadPurchaseRecords, addPurchaseRecord, getSupplierSummaries, updatePaymentStatus } = usePurchaseStore();
   const { settings, loadSettings } = useSettingsStore();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<'new' | 'existing'>('new');
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<ProductCategory | 'all'>('all');
   const [editingProduct, setEditingProduct] = useState<string | null>(null);
+  const [showSupplierPanel, setShowSupplierPanel] = useState(false);
+  const [paymentEditId, setPaymentEditId] = useState<string | null>(null);
+  const [editPaymentStatus, setEditPaymentStatus] = useState<PaymentStatus>('paid');
+  const [editAmountPaid, setEditAmountPaid] = useState('');
 
   const [formData, setFormData] = useState({
     name: '',
@@ -28,6 +32,9 @@ export default function Purchase() {
     purchaseDate: formatDate(new Date()),
     expiryDate: formatDate(new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)),
     warningThreshold: '10',
+    supplier: '',
+    paymentStatus: 'paid' as PaymentStatus,
+    amountPaid: '',
   });
 
   useEffect(() => {
@@ -46,6 +53,9 @@ export default function Purchase() {
       purchaseDate: formatDate(new Date()),
       expiryDate: formatDate(new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)),
       warningThreshold: settings.stockWarningThreshold.toString(),
+      supplier: '',
+      paymentStatus: 'paid',
+      amountPaid: '',
     });
     setEditingProduct(null);
   };
@@ -57,6 +67,10 @@ export default function Purchase() {
     const sellingPrice = parseFloat(formData.sellingPrice);
     const quantity = parseInt(formData.quantity);
     const warningThreshold = parseInt(formData.warningThreshold) || settings.stockWarningThreshold;
+    const totalAmount = purchasePrice * quantity;
+    const amountPaidNum = formData.paymentStatus === 'paid' ? totalAmount :
+      formData.paymentStatus === 'unpaid' ? 0 :
+        parseFloat(formData.amountPaid) || 0;
 
     if (isNaN(purchasePrice) || isNaN(sellingPrice) || isNaN(quantity)) {
       alert('请填写有效的数字');
@@ -86,7 +100,10 @@ export default function Purchase() {
         category: created.category,
         quantity,
         unitPrice: purchasePrice,
-        totalAmount: purchasePrice * quantity,
+        totalAmount,
+        supplier: formData.supplier,
+        paymentStatus: formData.paymentStatus,
+        amountPaid: amountPaidNum,
         purchaseDate: formData.purchaseDate,
         expiryDate: formData.expiryDate,
       });
@@ -108,7 +125,10 @@ export default function Purchase() {
         category: existingProduct.category,
         quantity,
         unitPrice: purchasePrice,
-        totalAmount: purchasePrice * quantity,
+        totalAmount,
+        supplier: formData.supplier,
+        paymentStatus: formData.paymentStatus,
+        amountPaid: amountPaidNum,
         purchaseDate: formData.purchaseDate,
         expiryDate: formData.expiryDate,
       });
@@ -116,6 +136,19 @@ export default function Purchase() {
 
     resetForm();
     setIsModalOpen(false);
+  };
+
+  const openPaymentEdit = (record: PurchaseRecord) => {
+    setPaymentEditId(record.id);
+    setEditPaymentStatus(record.paymentStatus);
+    setEditAmountPaid(record.amountPaid.toString());
+  };
+
+  const savePaymentEdit = () => {
+    if (!paymentEditId) return;
+    const amt = parseFloat(editAmountPaid) || 0;
+    updatePaymentStatus(paymentEditId, editPaymentStatus, amt);
+    setPaymentEditId(null);
   };
 
   const selectExistingProduct = (productId: string) => {
@@ -131,6 +164,9 @@ export default function Purchase() {
         purchaseDate: formatDate(new Date()),
         expiryDate: product.batches[product.batches.length - 1]?.expiryDate || formatDate(new Date(Date.now() + 30 * 86400000)),
         warningThreshold: product.warningThreshold.toString(),
+        supplier: '',
+        paymentStatus: 'paid',
+        amountPaid: '',
       });
     }
   };
@@ -160,6 +196,53 @@ export default function Purchase() {
       </div>
 
       <div className="bg-white rounded-2xl p-6 shadow-sm">
+        <div className="flex items-center justify-between mb-6">
+          <h2 className="text-lg font-semibold text-gray-800 flex items-center gap-2">
+            <Users className="w-5 h-5 text-orange-500" />
+            供应商欠款汇总
+          </h2>
+          <button
+            onClick={() => setShowSupplierPanel(!showSupplierPanel)}
+            className="text-sm text-orange-600 hover:text-orange-700 font-medium"
+          >
+            {showSupplierPanel ? '收起' : '展开'}
+          </button>
+        </div>
+
+        {showSupplierPanel && (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-6">
+            {getSupplierSummaries().map((s) => (
+              <div key={s.supplier} className="bg-orange-50 rounded-xl p-4">
+                <div className="flex items-center justify-between mb-2">
+                  <p className="font-semibold text-gray-800">{s.supplier}</p>
+                  <span className="text-xs text-gray-500">{s.recordCount} 笔</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2 text-sm">
+                  <div>
+                    <span className="text-gray-500">采购总额</span>
+                    <p className="font-medium text-orange-600">¥{s.totalAmount.toFixed(2)}</p>
+                  </div>
+                  <div>
+                    <span className="text-gray-500">已付</span>
+                    <p className="font-medium text-green-600">¥{s.totalPaid.toFixed(2)}</p>
+                  </div>
+                </div>
+                <div className="mt-2 pt-2 border-t border-orange-100">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs text-gray-500">未付</span>
+                    <span className={cn('font-bold text-sm', s.totalUnpaid > 0 ? 'text-red-600' : 'text-green-600')}>
+                      ¥{s.totalUnpaid.toFixed(2)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ))}
+            {getSupplierSummaries().length === 0 && (
+              <p className="text-sm text-gray-400 col-span-full text-center py-4">暂无供应商数据</p>
+            )}
+          </div>
+        )}
+
         <div className="flex flex-col sm:flex-row gap-4 mb-6">
           <div className="relative flex-1">
             <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
@@ -191,10 +274,13 @@ export default function Purchase() {
             <thead>
               <tr className="border-b border-gray-100">
                 <th className="text-left py-4 px-4 text-sm font-semibold text-gray-600">商品名称</th>
+                <th className="text-left py-4 px-4 text-sm font-semibold text-gray-600">供应商</th>
                 <th className="text-left py-4 px-4 text-sm font-semibold text-gray-600">分类</th>
                 <th className="text-left py-4 px-4 text-sm font-semibold text-gray-600">数量</th>
                 <th className="text-left py-4 px-4 text-sm font-semibold text-gray-600">进价</th>
                 <th className="text-left py-4 px-4 text-sm font-semibold text-gray-600">总金额</th>
+                <th className="text-left py-4 px-4 text-sm font-semibold text-gray-600">付款状态</th>
+                <th className="text-left py-4 px-4 text-sm font-semibold text-gray-600">未付</th>
                 <th className="text-left py-4 px-4 text-sm font-semibold text-gray-600">进货日期</th>
                 <th className="text-left py-4 px-4 text-sm font-semibold text-gray-600">保质期</th>
                 <th className="text-left py-4 px-4 text-sm font-semibold text-gray-600">登记时间</th>
@@ -214,6 +300,12 @@ export default function Purchase() {
                       <span className="font-medium text-gray-800">{record.productName}</span>
                     </td>
                     <td className="py-4 px-4">
+                      <span className="text-gray-700 text-sm flex items-center gap-1">
+                        <Truck className="w-3.5 h-3.5 text-gray-400" />
+                        {record.supplier || '未指定'}
+                      </span>
+                    </td>
+                    <td className="py-4 px-4">
                       <span className="px-3 py-1 bg-orange-100 text-orange-700 rounded-full text-sm font-medium">
                         {categoryLabels[record.category]}
                       </span>
@@ -223,6 +315,63 @@ export default function Purchase() {
                     <td className="py-4 px-4">
                       <span className="font-semibold text-orange-600">¥{record.totalAmount.toFixed(2)}</span>
                     </td>
+                    <td className="py-4 px-4">
+                      {paymentEditId === record.id ? (
+                        <div className="flex items-center gap-2">
+                          <select
+                            value={editPaymentStatus}
+                            onChange={(e) => setEditPaymentStatus(e.target.value as PaymentStatus)}
+                            className="px-2 py-1 text-xs border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-orange-500"
+                          >
+                            <option value="paid">已付清</option>
+                            <option value="partial">部分付款</option>
+                            <option value="unpaid">未付款</option>
+                          </select>
+                          {editPaymentStatus === 'partial' && (
+                            <input
+                              type="number"
+                              value={editAmountPaid}
+                              onChange={(e) => setEditAmountPaid(e.target.value)}
+                              className="w-20 px-2 py-1 text-xs border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-orange-500"
+                              placeholder="已付金额"
+                            />
+                          )}
+                          <button
+                            onClick={savePaymentEdit}
+                            className="px-2 py-1 text-xs bg-green-500 text-white rounded hover:bg-green-600"
+                          >
+                            保存
+                          </button>
+                          <button
+                            onClick={() => setPaymentEditId(null)}
+                            className="px-2 py-1 text-xs bg-gray-200 text-gray-700 rounded hover:bg-gray-300"
+                          >
+                            取消
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => openPaymentEdit(record)}
+                          className={cn(
+                            'px-3 py-1 rounded-full text-xs font-medium',
+                            record.paymentStatus === 'paid' ? 'bg-green-100 text-green-700 hover:bg-green-200' :
+                              record.paymentStatus === 'partial' ? 'bg-yellow-100 text-yellow-700 hover:bg-yellow-200' :
+                                'bg-red-100 text-red-700 hover:bg-red-200'
+                          )}
+                        >
+                          {record.paymentStatus === 'paid' ? '已付清' :
+                            record.paymentStatus === 'partial' ? '部分付款' : '未付款'}
+                        </button>
+                      )}
+                    </td>
+                    <td className="py-4 px-4">
+                      <span className={cn(
+                        'font-semibold text-sm',
+                        record.totalAmount - record.amountPaid > 0 ? 'text-red-600' : 'text-green-600'
+                      )}>
+                        ¥{(record.totalAmount - record.amountPaid).toFixed(2)}
+                      </span>
+                    </td>
                     <td className="py-4 px-4 text-gray-700">{record.purchaseDate}</td>
                     <td className="py-4 px-4 text-gray-700">{record.expiryDate}</td>
                     <td className="py-4 px-4 text-gray-500 text-sm">{formatDateTime(record.createdAt)}</td>
@@ -230,7 +379,7 @@ export default function Purchase() {
                 ))
               ) : (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-gray-400">
+                  <td colSpan={11} className="py-12 text-center text-gray-400">
                     <Package className="w-12 h-12 mx-auto mb-2 opacity-50" />
                     <p>暂无进货记录</p>
                   </td>
@@ -413,6 +562,54 @@ export default function Purchase() {
                   />
                 </div>
               </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">供应商</label>
+                <div className="relative">
+                  <Truck className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+                  <input
+                    type="text"
+                    value={formData.supplier}
+                    onChange={(e) => setFormData({ ...formData, supplier: e.target.value })}
+                    className="w-full pl-12 pr-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-orange-500"
+                    placeholder="选填，如：XX食品批发"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">付款状态</label>
+                <select
+                  value={formData.paymentStatus}
+                  onChange={(e) => setFormData({ ...formData, paymentStatus: e.target.value as PaymentStatus })}
+                  className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-orange-500"
+                >
+                  <option value="paid">已付清</option>
+                  <option value="partial">部分付款</option>
+                  <option value="unpaid">未付款</option>
+                </select>
+              </div>
+              {formData.paymentStatus === 'partial' && (
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">已付金额 (元)</label>
+                  <div className="relative">
+                    <CreditCard className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={formData.amountPaid}
+                      onChange={(e) => setFormData({ ...formData, amountPaid: e.target.value })}
+                      className="w-full pl-12 pr-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-orange-500"
+                      placeholder="0.00"
+                    />
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="flex gap-3 pt-4">
