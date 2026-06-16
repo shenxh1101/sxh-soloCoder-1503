@@ -1,4 +1,4 @@
-import type { Product, PurchaseRecord, SalesRecord, SystemSettings } from '@/types';
+import type { Product, PurchaseRecord, SalesRecord, SystemSettings, AdjustmentRecord } from '@/types';
 
 const STORAGE_KEYS = {
   PRODUCTS: 'store_products',
@@ -6,6 +6,7 @@ const STORAGE_KEYS = {
   SALES_RECORDS: 'store_sales_records',
   SETTINGS: 'store_settings',
   EXPIRY_ALERT_DATE: 'store_expiry_alert_date',
+  ADJUSTMENT_RECORDS: 'store_adjustment_records',
 };
 
 export function getProducts(): Product[] {
@@ -49,6 +50,7 @@ export function exportData(): string {
     products: getProducts(),
     purchaseRecords: getPurchaseRecords(),
     salesRecords: getSalesRecords(),
+    adjustmentRecords: getAdjustmentRecords(),
     settings: getSettings(),
     exportedAt: new Date().toISOString(),
   };
@@ -61,6 +63,7 @@ export function importData(jsonString: string): boolean {
     if (data.products) saveProducts(data.products);
     if (data.purchaseRecords) savePurchaseRecords(data.purchaseRecords);
     if (data.salesRecords) saveSalesRecords(data.salesRecords);
+    if (data.adjustmentRecords) saveAdjustmentRecords(data.adjustmentRecords);
     if (data.settings) saveSettings(data.settings);
     return true;
   } catch {
@@ -78,4 +81,13 @@ export function getExpiryAlertLastDate(): string | null {
 
 export function setExpiryAlertLastDate(dateStr: string): void {
   localStorage.setItem(STORAGE_KEYS.EXPIRY_ALERT_DATE, dateStr);
+}
+
+export function getAdjustmentRecords(): AdjustmentRecord[] {
+  const data = localStorage.getItem(STORAGE_KEYS.ADJUSTMENT_RECORDS);
+  return data ? JSON.parse(data) : [];
+}
+
+export function saveAdjustmentRecords(records: AdjustmentRecord[]): void {
+  localStorage.setItem(STORAGE_KEYS.ADJUSTMENT_RECORDS, JSON.stringify(records));
 }

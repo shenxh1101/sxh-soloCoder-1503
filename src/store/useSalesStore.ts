@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { SalesRecord, WeeklyReportData, ReportRange } from '@/types';
+import type { SalesRecord, WeeklyReportData, ReportRange, DailyTrendItem } from '@/types';
 import { categoryLabels } from '@/types';
 import { getSalesRecords, saveSalesRecords } from '@/utils/storage';
 import { generateId } from '@/utils/id';
@@ -12,6 +12,7 @@ import {
   getEndOfMonth,
   isDateInRange,
   isToday,
+  formatDate,
 } from '@/utils/date';
 
 interface SalesStore {
@@ -23,7 +24,7 @@ interface SalesStore {
   getReportByRange: (range: ReportRange) => WeeklyReportData;
 }
 
-function computeReport(records: SalesRecord[]): WeeklyReportData {
+function computeReport(records: SalesRecord[], startDate: Date, endDate: Date): WeeklyReportData {
   const salesByProduct = new Map<string, number>();
   const profitByProduct = new Map<string, number>();
   const categoryMap = new Map<
@@ -80,9 +81,20 @@ function computeReport(records: SalesRecord[]): WeeklyReportData {
     .slice(0, 5);
 
   const categoryStats = Array.from(categoryMap.values()).sort((a, b) => b.sales - a.sales);
-  const dailyTrend = Array.from(dailyMap.values()).sort((a, b) => a.date.localeCompare(b.date));
 
-  return { topSales, topProfit, categoryStats, dailyTrend, totalSales, totalProfit, totalItems, totalCost };
+  const cur = new Date(startDate);
+  cur.setHours(0, 0, 0, 0);
+  const end = new Date(endDate);
+  end.setHours(0, 0, 0, 0);
+  const fullDaily: DailyTrendItem[] = [];
+  while (cur <= end) {
+    const dateStr = formatDate(cur);
+    const existing = dailyMap.get(dateStr);
+    fullDaily.push(existing || { date: dateStr, sales: 0, cost: 0, profit: 0 });
+    cur.setDate(cur.getDate() + 1);
+  }
+
+  return { topSales, topProfit, categoryStats, dailyTrend: fullDaily, totalSales, totalProfit, totalItems, totalCost };
 }
 
 export const useSalesStore = create<SalesStore>((set, get) => ({
@@ -119,7 +131,7 @@ export const useSalesStore = create<SalesStore>((set, get) => ({
     const startOfWeek = getStartOfWeek();
     const endOfWeek = getEndOfWeek();
     const weekRecords = salesRecords.filter((r) => isDateInRange(r.saleDate, startOfWeek, endOfWeek));
-    return computeReport(weekRecords);
+    return computeReport(weekRecords, startOfWeek, endOfWeek);
   },
 
   getReportByRange: (range) => {
@@ -141,6 +153,6 @@ export const useSalesStore = create<SalesStore>((set, get) => ({
         end = getEndOfWeek();
     }
     const filtered = salesRecords.filter((r) => isDateInRange(r.saleDate, start, end));
-    return computeReport(filtered);
+    return computeReport(filtered, start, end);
   },
 }));

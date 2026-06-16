@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search, Filter, ShoppingCart, Minus, Plus, Check, DollarSign, Package, Tag, ChevronDown, ChevronRight, Layers } from 'lucide-react';
+import { Search, Filter, ShoppingCart, Minus, Plus, Check, DollarSign, Package, Tag, ChevronDown, ChevronRight, Layers, Download, Calendar } from 'lucide-react';
 import Modal from '@/components/Modal';
 import ProductCard from '@/components/ProductCard';
 import { useProductStore } from '@/store/useProductStore';
@@ -23,6 +23,8 @@ export default function Sales() {
   const [saleQuantity, setSaleQuantity] = useState(1);
   const [showSuccess, setShowSuccess] = useState(false);
   const [expandedRecordId, setExpandedRecordId] = useState<string | null>(null);
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
 
   useEffect(() => {
     loadProducts();
@@ -43,7 +45,10 @@ export default function Sales() {
   const filteredRecords = salesRecords.filter((record) => {
     const matchesSearch = record.productName.toLowerCase().includes(searchTerm.toLowerCase());
     const matchesCategory = categoryFilter === 'all' || record.category === categoryFilter;
-    return matchesSearch && matchesCategory;
+    const saleDate = record.saleDate.slice(0, 10);
+    const matchesDateFrom = !dateFrom || saleDate >= dateFrom;
+    const matchesDateTo = !dateTo || saleDate <= dateTo;
+    return matchesSearch && matchesCategory && matchesDateFrom && matchesDateTo;
   });
 
   const handleProductClick = (product: Product) => {
@@ -122,6 +127,36 @@ export default function Sales() {
     });
   };
 
+  const exportCSV = () => {
+    const headers = ['销售时间', '商品名称', '分类', '数量', '售价', '成本单价', '金额', '利润', '是否促销', '批次明细'];
+    const rows = filteredRecords.map((r) => {
+      const batchDetail = r.batchesUsed && r.batchesUsed.length > 0
+        ? r.batchesUsed.map((b) => `批次${b.batchId.slice(0, 8)}:扣${b.quantity}件@¥${b.purchasePrice.toFixed(2)}`).join('; ')
+        : (r.batchId ? `批次${r.batchId.slice(0, 8)}` : '');
+      return [
+        formatDateTime(r.createdAt),
+        r.productName,
+        categoryLabels[r.category],
+        r.quantity,
+        r.unitPrice.toFixed(2),
+        r.costPrice.toFixed(2),
+        r.totalAmount.toFixed(2),
+        r.profit.toFixed(2),
+        r.isPromotion ? '是' : '否',
+        batchDetail,
+      ];
+    });
+    const bom = '\uFEFF';
+    const csv = bom + [headers.join(','), ...rows.map((r) => r.map((c) => `"${c}"`).join(','))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `销售记录_${dateFrom || '全部'}_${dateTo || '全部'}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
@@ -176,6 +211,31 @@ export default function Sales() {
               className="w-full pl-12 pr-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-orange-500 focus:border-transparent transition-all"
             />
           </div>
+          {activeTab === 'history' && (
+            <>
+              <div className="relative">
+                <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                <input
+                  type="date"
+                  value={dateFrom}
+                  onChange={(e) => setDateFrom(e.target.value)}
+                  className="pl-9 pr-3 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-orange-500 text-sm"
+                  placeholder="起始日期"
+                />
+              </div>
+              <span className="self-center text-gray-400 text-sm">至</span>
+              <div className="relative">
+                <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                <input
+                  type="date"
+                  value={dateTo}
+                  onChange={(e) => setDateTo(e.target.value)}
+                  className="pl-9 pr-3 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-orange-500 text-sm"
+                  placeholder="结束日期"
+                />
+              </div>
+            </>
+          )}
           <div className="relative">
             <Filter className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
             <select
@@ -226,6 +286,19 @@ export default function Sales() {
             )}
           </>
         ) : (
+          <>
+            {filteredRecords.length > 0 && (
+              <div className="flex items-center justify-between mb-4">
+                <p className="text-sm text-gray-500">共 {filteredRecords.length} 条记录</p>
+                <button
+                  onClick={exportCSV}
+                  className="flex items-center gap-2 px-4 py-2 bg-green-500 text-white rounded-lg hover:bg-green-600 transition-colors text-sm font-medium"
+                >
+                  <Download className="w-4 h-4" />
+                  导出 CSV
+                </button>
+              </div>
+            )}
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead>
@@ -344,6 +417,7 @@ export default function Sales() {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
 

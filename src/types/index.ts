@@ -119,3 +119,30 @@ export interface DashboardData {
 }
 
 export type ReportRange = 'thisWeek' | 'lastWeek' | 'thisMonth';
+
+export type AdjustmentType = 'loss' | 'surplus' | 'damage';
+
+export interface AdjustmentRecord {
+  id: string;
+  productId: string;
+  productName: string;
+  batchId: string;
+  oldQuantity: number;
+  newQuantity: number;
+  diff: number;
+  costImpact: number;
+  type: AdjustmentType;
+  reason: string;
+  createdAt: string;
+}
+
+export interface AdjustmentSummary {
+  totalLossQty: number;
+  totalLossCost: number;
+  totalSurplusQty: number;
+  totalSurplusCost: number;
+  totalDamageQty: number;
+  totalDamageCost: number;
+  netImpact: number;
+  records: AdjustmentRecord[];
+}

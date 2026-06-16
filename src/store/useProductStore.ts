@@ -1,7 +1,8 @@
 import { create } from 'zustand';
-import type { Product, ProductBatch } from '@/types';
+import type { Product, ProductBatch, AdjustmentType } from '@/types';
 import { getProducts, saveProducts } from '@/utils/storage';
 import { generateId } from '@/utils/id';
+import { useAdjustmentStore } from '@/store/useAdjustmentStore';
 
 interface StockOperationResult {
   success: boolean;
@@ -235,13 +236,20 @@ export const useProductStore = create<ProductStore>((set, get) => ({
     const { products } = get();
     let found = false;
     let finalQty = 0;
+    let oldQty = 0;
+    let batchPurchasePrice = 0;
+    let productName = '';
+
     const updated = products.map((p) => {
       if (p.id !== productId) return p;
+      productName = p.name;
       const newBatches = p.batches
         .map((b) => {
           if (b.id === batchId) {
             found = true;
+            oldQty = b.quantity;
             finalQty = newQuantity;
+            batchPurchasePrice = b.purchasePrice;
             return { ...b, quantity: newQuantity };
           }
           return b;
@@ -256,6 +264,32 @@ export const useProductStore = create<ProductStore>((set, get) => ({
 
     saveProducts(updated);
     set({ products: updated });
+
+    const diff = newQuantity - oldQty;
+    const costImpact = diff * batchPurchasePrice;
+    let adjType: AdjustmentType;
+    if (newQuantity === 0 && oldQty > 0) {
+      adjType = 'damage';
+    } else if (diff < 0) {
+      adjType = 'loss';
+    } else if (diff > 0) {
+      adjType = 'surplus';
+    } else {
+      return { success: true, newQuantity: finalQty };
+    }
+
+    useAdjustmentStore.getState().addRecord({
+      productId,
+      productName,
+      batchId,
+      oldQuantity: oldQty,
+      newQuantity,
+      diff,
+      costImpact,
+      type: adjType,
+      reason: reason || (adjType === 'damage' ? '报损' : adjType === 'loss' ? '盘亏' : '盘盈'),
+    });
+
     return { success: true, newQuantity: finalQty };
   },
 

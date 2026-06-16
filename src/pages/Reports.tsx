@@ -8,10 +8,11 @@ import {
 } from 'lucide-react';
 import { useSalesStore } from '@/store/useSalesStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
-import type { WeeklyReportData, ReportRange } from '@/types';
+import { useAdjustmentStore } from '@/store/useAdjustmentStore';
+import type { WeeklyReportData, ReportRange, AdjustmentSummary } from '@/types';
 import {
   getStartOfWeek, getEndOfWeek, getStartOfLastWeek, getEndOfLastWeek,
-  getStartOfMonth, getEndOfMonth, formatDate
+  getStartOfMonth, getEndOfMonth, formatDate, formatDateTime
 } from '@/utils/date';
 import { cn } from '@/lib/utils';
 
@@ -28,18 +29,22 @@ const RANGE_OPTIONS: { value: ReportRange; label: string }[] = [
 export default function Reports() {
   const { salesRecords, loadSalesRecords, getReportByRange } = useSalesStore();
   const { loadSettings } = useSettingsStore();
+  const { records: adjustmentRecords, loadRecords: loadAdjustmentRecords, getSummaryByRange } = useAdjustmentStore();
   const [reportData, setReportData] = useState<WeeklyReportData | null>(null);
+  const [adjSummary, setAdjSummary] = useState<AdjustmentSummary | null>(null);
   const [range, setRange] = useState<ReportRange>('thisWeek');
 
   useEffect(() => {
     loadSalesRecords();
     loadSettings();
-  }, [loadSalesRecords, loadSettings]);
+    loadAdjustmentRecords();
+  }, [loadSalesRecords, loadSettings, loadAdjustmentRecords]);
 
   useEffect(() => {
     const data = getReportByRange(range);
     setReportData(data);
-  }, [salesRecords, range, getReportByRange]);
+    setAdjSummary(getSummaryByRange(range));
+  }, [salesRecords, adjustmentRecords, range, getReportByRange, getSummaryByRange]);
 
   const getRangeLabel = () => {
     let start: Date, end: Date;
@@ -489,6 +494,106 @@ export default function Reports() {
             <div className="text-center">
               <PieChartIcon className="w-12 h-12 mx-auto mb-2 opacity-50" />
               <p>暂无分类数据</p>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="bg-white rounded-2xl p-6 shadow-sm">
+        <h2 className="text-lg font-semibold text-gray-800 mb-6 flex items-center gap-2">
+          <TrendingDown className="w-5 h-5 text-red-500" />
+          库存损耗 & 盘点统计
+        </h2>
+
+        {adjSummary && (adjSummary.totalDamageQty > 0 || adjSummary.totalLossQty > 0 || adjSummary.totalSurplusQty > 0) ? (
+          <>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+              <div className="bg-red-50 rounded-xl p-4 text-center">
+                <p className="text-sm text-red-600">报损数量</p>
+                <p className="text-2xl font-bold text-red-700 mt-1">{adjSummary.totalDamageQty} 件</p>
+                <p className="text-xs text-red-400 mt-1">成本 ¥{adjSummary.totalDamageCost.toFixed(2)}</p>
+              </div>
+              <div className="bg-orange-50 rounded-xl p-4 text-center">
+                <p className="text-sm text-orange-600">盘亏数量</p>
+                <p className="text-2xl font-bold text-orange-700 mt-1">{adjSummary.totalLossQty} 件</p>
+                <p className="text-xs text-orange-400 mt-1">成本 ¥{adjSummary.totalLossCost.toFixed(2)}</p>
+              </div>
+              <div className="bg-green-50 rounded-xl p-4 text-center">
+                <p className="text-sm text-green-600">盘盈数量</p>
+                <p className="text-2xl font-bold text-green-700 mt-1">{adjSummary.totalSurplusQty} 件</p>
+                <p className="text-xs text-green-400 mt-1">价值 ¥{adjSummary.totalSurplusCost.toFixed(2)}</p>
+              </div>
+              <div className={cn('rounded-xl p-4 text-center', adjSummary.netImpact >= 0 ? 'bg-green-50' : 'bg-red-50')}>
+                <p className={cn('text-sm', adjSummary.netImpact >= 0 ? 'text-green-600' : 'text-red-600')}>净影响</p>
+                <p className={cn('text-2xl font-bold mt-1', adjSummary.netImpact >= 0 ? 'text-green-700' : 'text-red-700')}>
+                  {adjSummary.netImpact >= 0 ? '+' : ''}¥{adjSummary.netImpact.toFixed(2)}
+                </p>
+                <p className={cn('text-xs mt-1', adjSummary.netImpact >= 0 ? 'text-green-400' : 'text-red-400')}>
+                  {adjSummary.netImpact >= 0 ? '净盘盈' : '净损失'}
+                </p>
+              </div>
+            </div>
+
+            {adjSummary.records.length > 0 && (
+              <div>
+                <h3 className="text-sm font-medium text-gray-600 mb-3">盘点流水明细</h3>
+                <div className="overflow-x-auto">
+                  <table className="w-full">
+                    <thead>
+                      <tr className="border-b border-gray-100">
+                        <th className="text-left py-3 px-3 text-xs font-semibold text-gray-500">时间</th>
+                        <th className="text-left py-3 px-3 text-xs font-semibold text-gray-500">商品</th>
+                        <th className="text-left py-3 px-3 text-xs font-semibold text-gray-500">类型</th>
+                        <th className="text-left py-3 px-3 text-xs font-semibold text-gray-500">原数量</th>
+                        <th className="text-left py-3 px-3 text-xs font-semibold text-gray-500">新数量</th>
+                        <th className="text-left py-3 px-3 text-xs font-semibold text-gray-500">差额</th>
+                        <th className="text-left py-3 px-3 text-xs font-semibold text-gray-500">成本影响</th>
+                        <th className="text-left py-3 px-3 text-xs font-semibold text-gray-500">原因</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {adjSummary.records.map((rec) => (
+                        <tr key={rec.id} className="border-b border-gray-50 hover:bg-gray-50">
+                          <td className="py-3 px-3 text-xs text-gray-500">{formatDateTime(rec.createdAt)}</td>
+                          <td className="py-3 px-3 text-sm font-medium text-gray-800">{rec.productName}</td>
+                          <td className="py-3 px-3">
+                            <span className={cn(
+                              'px-2 py-0.5 rounded-full text-xs font-medium',
+                              rec.type === 'damage' ? 'bg-red-100 text-red-700' :
+                              rec.type === 'loss' ? 'bg-orange-100 text-orange-700' :
+                              'bg-green-100 text-green-700'
+                            )}>
+                              {rec.type === 'damage' ? '报损' : rec.type === 'loss' ? '盘亏' : '盘盈'}
+                            </span>
+                          </td>
+                          <td className="py-3 px-3 text-sm text-gray-700">{rec.oldQuantity}</td>
+                          <td className="py-3 px-3 text-sm text-gray-700">{rec.newQuantity}</td>
+                          <td className={cn(
+                            'py-3 px-3 text-sm font-medium',
+                            rec.diff > 0 ? 'text-green-600' : rec.diff < 0 ? 'text-red-600' : 'text-gray-500'
+                          )}>
+                            {rec.diff > 0 ? '+' : ''}{rec.diff}
+                          </td>
+                          <td className={cn(
+                            'py-3 px-3 text-sm font-medium',
+                            rec.costImpact > 0 ? 'text-green-600' : rec.costImpact < 0 ? 'text-red-600' : 'text-gray-500'
+                          )}>
+                            {rec.costImpact > 0 ? '+' : ''}¥{rec.costImpact.toFixed(2)}
+                          </td>
+                          <td className="py-3 px-3 text-xs text-gray-500">{rec.reason}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="h-32 flex items-center justify-center text-gray-400">
+            <div className="text-center">
+              <TrendingDown className="w-10 h-10 mx-auto mb-2 opacity-50" />
+              <p className="text-sm">本时段暂无盘点调整记录</p>
             </div>
           </div>
         )}
