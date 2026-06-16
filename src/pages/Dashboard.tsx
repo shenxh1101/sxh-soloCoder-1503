@@ -1,17 +1,32 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { DollarSign, Package, AlertTriangle, Clock, PackagePlus, ShoppingCart, ChevronRight } from 'lucide-react';
+import {
+  DollarSign, Package, AlertTriangle, Clock, PackagePlus, ShoppingCart,
+  ChevronRight, Tag, X, ArrowRight
+} from 'lucide-react';
 import StatCard from '@/components/StatCard';
+import Modal from '@/components/Modal';
 import { useSalesStore } from '@/store/useSalesStore';
 import { useProductStore } from '@/store/useProductStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
-import { isExpiringSoon, isExpired } from '@/utils/date';
-import type { DashboardData } from '@/types';
+import { isExpiringSoon, isExpired, getDaysRemaining, formatDate } from '@/utils/date';
+import { getExpiryAlertLastDate, setExpiryAlertLastDate } from '@/utils/storage';
+import type { DashboardData, ProductBatch } from '@/types';
+import { categoryLabels } from '@/types';
+import { cn } from '@/lib/utils';
+
+interface ExpiringItem {
+  productId: string;
+  productName: string;
+  category: any;
+  batch: ProductBatch;
+  daysRemaining: number;
+}
 
 export default function Dashboard() {
   const navigate = useNavigate();
   const { salesRecords, loadSalesRecords, getTodaySales } = useSalesStore();
-  const { products, loadProducts } = useProductStore();
+  const { products, loadProducts, getProductStock } = useProductStore();
   const { settings, loadSettings } = useSettingsStore();
   const [dashboardData, setDashboardData] = useState<DashboardData>({
     todaySales: 0,
@@ -19,6 +34,8 @@ export default function Dashboard() {
     lowStockCount: 0,
     expiringCount: 0,
   });
+  const [expiringAlertItems, setExpiringAlertItems] = useState<ExpiringItem[]>([]);
+  const [showExpiryModal, setShowExpiryModal] = useState(false);
 
   useEffect(() => {
     loadSalesRecords();
@@ -28,20 +45,54 @@ export default function Dashboard() {
 
   useEffect(() => {
     const todayData = getTodaySales();
+
     const lowStockCount = products.filter(
-      (p) => p.stock <= settings.stockWarningThreshold && p.stock > 0
+      (p) => {
+        const stock = getProductStock(p.id);
+        return stock <= settings.stockWarningThreshold && stock > 0;
+      }
     ).length;
-    const expiringCount = products.filter(
-      (p) => isExpiringSoon(p.expiryDate, settings.expiryWarningDays) && !isExpired(p.expiryDate)
-    ).length;
+
+    const expiringBatches: ExpiringItem[] = [];
+    products.forEach((p) => {
+      p.batches.forEach((batch) => {
+        if (batch.quantity > 0 && isExpiringSoon(batch.expiryDate, settings.expiryWarningDays) && !isExpired(batch.expiryDate)) {
+          expiringBatches.push({
+            productId: p.id,
+            productName: p.name,
+            category: p.category,
+            batch,
+            daysRemaining: getDaysRemaining(batch.expiryDate),
+          });
+        }
+      });
+    });
+    expiringBatches.sort((a, b) => a.daysRemaining - b.daysRemaining);
 
     setDashboardData({
       todaySales: todayData.totalSales,
       todayItems: todayData.totalItems,
       lowStockCount,
-      expiringCount,
+      expiringCount: expiringBatches.length,
     });
-  }, [products, salesRecords, settings, getTodaySales]);
+    setExpiringAlertItems(expiringBatches);
+
+    const today = formatDate(new Date());
+    if (expiringBatches.length > 0 && getExpiryAlertLastDate() !== today) {
+      setShowExpiryModal(true);
+    }
+  }, [products, salesRecords, settings, getTodaySales, getProductStock]);
+
+  const dismissExpiryAlert = () => {
+    setExpiryAlertLastDate(formatDate(new Date()));
+    setShowExpiryModal(false);
+  };
+
+  const goToPromotion = () => {
+    setExpiryAlertLastDate(formatDate(new Date()));
+    setShowExpiryModal(false);
+    navigate('/expiry');
+  };
 
   const statCards = [
     {
@@ -67,7 +118,7 @@ export default function Dashboard() {
     },
     {
       title: '即将过期',
-      value: `${dashboardData.expiringCount} 种`,
+      value: `${dashboardData.expiringCount} 批次`,
       icon: Clock,
       gradient: 'bg-gradient-to-br from-red-500 to-red-600',
       onClick: () => navigate('/expiry'),
@@ -75,6 +126,12 @@ export default function Dashboard() {
   ];
 
   const recentProducts = products.slice(0, 6);
+
+  const getDaysColor = (days: number) => {
+    if (days <= 1) return 'text-red-600 bg-red-100';
+    if (days <= 3) return 'text-orange-600 bg-orange-100';
+    return 'text-yellow-600 bg-yellow-100';
+  };
 
   return (
     <div className="space-y-6">
@@ -85,10 +142,7 @@ export default function Dashboard() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
         {statCards.map((card, index) => (
-          <StatCard
-            key={index}
-            {...card}
-          />
+          <StatCard key={index} {...card} />
         ))}
       </div>
 
@@ -144,10 +198,15 @@ export default function Dashboard() {
                 >
                   <div>
                     <p className="font-medium text-gray-800">{product.name}</p>
-                    <p className="text-xs text-gray-500">库存: {product.stock} 件</p>
+                    <p className="text-xs text-gray-500">
+                      库存: {getProductStock(product.id)} 件
+                      {product.batches.length > 1 && ` · ${product.batches.length} 个批次`}
+                    </p>
                   </div>
                   <div className="text-right">
-                    <p className="font-semibold text-orange-600">¥{product.sellingPrice.toFixed(2)}</p>
+                    <p className="font-semibold text-orange-600">
+                      ¥{(product.isOnPromotion && product.promotionPrice ? product.promotionPrice : product.sellingPrice).toFixed(2)}
+                    </p>
                     <p className="text-xs text-gray-500">售价</p>
                   </div>
                 </div>
@@ -161,6 +220,57 @@ export default function Dashboard() {
           </div>
         </div>
       </div>
+
+      <Modal isOpen={showExpiryModal} onClose={dismissExpiryAlert} title="临期商品提醒" size="lg">
+        <div className="space-y-4">
+          <div className="flex items-start gap-3 p-4 bg-yellow-50 rounded-xl">
+            <AlertTriangle className="w-6 h-6 text-yellow-600 flex-shrink-0 mt-0.5" />
+            <div>
+              <p className="font-semibold text-gray-800">发现 {expiringAlertItems.length} 个批次即将过期</p>
+              <p className="text-sm text-gray-600 mt-1">
+                请及时处理这些商品，建议设置促销减少损失。点击下方按钮直接跳转处理。
+              </p>
+            </div>
+          </div>
+
+          <div className="max-h-80 overflow-y-auto space-y-2">
+            {expiringAlertItems.map((item, idx) => (
+              <div
+                key={`${item.productId}-${item.batch.id}-${idx}`}
+                className="flex items-center justify-between p-3 bg-gray-50 rounded-lg"
+              >
+                <div>
+                  <p className="font-medium text-gray-800">{item.productName}</p>
+                  <p className="text-xs text-gray-500 mt-0.5">
+                    {categoryLabels[item.category]} · 剩 {item.batch.quantity} 件 · 到期 {item.batch.expiryDate}
+                  </p>
+                </div>
+                <span className={cn('px-3 py-1 rounded-full text-sm font-bold', getDaysColor(item.daysRemaining))}>
+                  剩 {item.daysRemaining} 天
+                </span>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex gap-3 pt-2">
+            <button
+              onClick={dismissExpiryAlert}
+              className="flex-1 py-3 border border-gray-300 text-gray-700 rounded-xl font-medium hover:bg-gray-50 transition-colors flex items-center justify-center gap-2"
+            >
+              <X className="w-4 h-4" />
+              稍后处理（今日不再提醒）
+            </button>
+            <button
+              onClick={goToPromotion}
+              className="flex-1 py-3 bg-gradient-to-r from-orange-500 to-orange-600 text-white rounded-xl font-medium hover:shadow-lg hover:shadow-orange-200 transition-all flex items-center justify-center gap-2"
+            >
+              <Tag className="w-4 h-4" />
+              去处理促销
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

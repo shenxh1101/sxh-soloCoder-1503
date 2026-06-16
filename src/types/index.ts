@@ -14,17 +14,25 @@ export const categoryColors: Record<ProductCategory, string> = {
   stationery: 'bg-purple-500',
 };
 
+export interface ProductBatch {
+  id: string;
+  productId: string;
+  quantity: number;
+  purchasePrice: number;
+  purchaseDate: string;
+  expiryDate: string;
+  createdAt: string;
+}
+
 export interface Product {
   id: string;
   name: string;
   category: ProductCategory;
-  purchasePrice: number;
   sellingPrice: number;
-  stock: number;
-  purchaseDate: string;
-  expiryDate: string;
   warningThreshold: number;
   isOnPromotion: boolean;
+  promotionPrice?: number;
+  batches: ProductBatch[];
   createdAt: string;
   updatedAt: string;
 }
@@ -32,6 +40,7 @@ export interface Product {
 export interface PurchaseRecord {
   id: string;
   productId: string;
+  batchId: string;
   productName: string;
   category: ProductCategory;
   quantity: number;
@@ -45,6 +54,7 @@ export interface PurchaseRecord {
 export interface SalesRecord {
   id: string;
   productId: string;
+  batchId?: string;
   productName: string;
   category: ProductCategory;
   quantity: number;
@@ -73,6 +83,13 @@ export interface WeeklyReportData {
     productName: string;
     profit: number;
   }[];
+  categoryStats: {
+    category: ProductCategory;
+    categoryName: string;
+    quantity: number;
+    profit: number;
+    sales: number;
+  }[];
   totalSales: number;
   totalProfit: number;
   totalItems: number;
@@ -84,3 +101,5 @@ export interface DashboardData {
   lowStockCount: number;
   expiringCount: number;
 }
+
+export type ReportRange = 'thisWeek' | 'lastWeek' | 'thisMonth';

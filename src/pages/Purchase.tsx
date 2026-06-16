@@ -6,11 +6,11 @@ import { usePurchaseStore } from '@/store/usePurchaseStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import type { ProductCategory, PurchaseRecord } from '@/types';
 import { categoryLabels } from '@/types';
-import { formatDate } from '@/utils/date';
+import { formatDate, formatDateTime } from '@/utils/date';
 import { cn } from '@/lib/utils';
 
 export default function Purchase() {
-  const { products, loadProducts, addProduct, updateProduct, updateStock, getProductById } = useProductStore();
+  const { products, loadProducts, addProduct, addBatch, getProductById, getProductStock } = useProductStore();
   const { purchaseRecords, loadPurchaseRecords, addPurchaseRecord } = usePurchaseStore();
   const { settings, loadSettings } = useSettingsStore();
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -64,54 +64,54 @@ export default function Purchase() {
     }
 
     if (activeTab === 'new') {
-      addProduct({
+      const created = addProduct({
         name: formData.name,
         category: formData.category,
-        purchasePrice,
         sellingPrice,
-        stock: quantity,
-        purchaseDate: formData.purchaseDate,
-        expiryDate: formData.expiryDate,
         warningThreshold,
         isOnPromotion: false,
+        initialBatch: {
+          quantity,
+          purchasePrice,
+          purchaseDate: formData.purchaseDate,
+          expiryDate: formData.expiryDate,
+        },
       });
 
-      const newProduct = products[products.length - 1];
-      if (newProduct) {
-        addPurchaseRecord({
-          productId: newProduct.id,
-          productName: formData.name,
-          category: formData.category,
-          quantity,
-          unitPrice: purchasePrice,
-          totalAmount: purchasePrice * quantity,
-          purchaseDate: formData.purchaseDate,
-          expiryDate: formData.expiryDate,
-        });
-      }
+      const batch = created.batches[0];
+      addPurchaseRecord({
+        productId: created.id,
+        batchId: batch.id,
+        productName: created.name,
+        category: created.category,
+        quantity,
+        unitPrice: purchasePrice,
+        totalAmount: purchasePrice * quantity,
+        purchaseDate: formData.purchaseDate,
+        expiryDate: formData.expiryDate,
+      });
     } else if (editingProduct) {
       const existingProduct = getProductById(editingProduct);
-      if (existingProduct) {
-        updateProduct(editingProduct, {
-          purchasePrice,
-          sellingPrice,
-          expiryDate: formData.expiryDate,
-          warningThreshold,
-          purchaseDate: formData.purchaseDate,
-        });
-        updateStock(editingProduct, quantity);
+      if (!existingProduct) return;
 
-        addPurchaseRecord({
-          productId: editingProduct,
-          productName: existingProduct.name,
-          category: existingProduct.category,
-          quantity,
-          unitPrice: purchasePrice,
-          totalAmount: purchasePrice * quantity,
-          purchaseDate: formData.purchaseDate,
-          expiryDate: formData.expiryDate,
-        });
-      }
+      const batch = addBatch(editingProduct, {
+        quantity,
+        purchasePrice,
+        purchaseDate: formData.purchaseDate,
+        expiryDate: formData.expiryDate,
+      });
+
+      addPurchaseRecord({
+        productId: editingProduct,
+        batchId: batch ? batch.id : '',
+        productName: existingProduct.name,
+        category: existingProduct.category,
+        quantity,
+        unitPrice: purchasePrice,
+        totalAmount: purchasePrice * quantity,
+        purchaseDate: formData.purchaseDate,
+        expiryDate: formData.expiryDate,
+      });
     }
 
     resetForm();
@@ -125,11 +125,11 @@ export default function Purchase() {
       setFormData({
         name: product.name,
         category: product.category,
-        purchasePrice: product.purchasePrice.toString(),
+        purchasePrice: (product.batches[product.batches.length - 1]?.purchasePrice || 0).toString(),
         sellingPrice: product.sellingPrice.toString(),
         quantity: '',
         purchaseDate: formatDate(new Date()),
-        expiryDate: product.expiryDate,
+        expiryDate: product.batches[product.batches.length - 1]?.expiryDate || formatDate(new Date(Date.now() + 30 * 86400000)),
         warningThreshold: product.warningThreshold.toString(),
       });
     }
@@ -141,7 +141,7 @@ export default function Purchase() {
     return matchesSearch && matchesCategory;
   });
 
-  const existingProducts = products.filter((p) => p.stock >= 0);
+  const existingProducts = products.filter((p) => getProductStock(p.id) >= 0);
 
   return (
     <div className="space-y-6">
@@ -197,6 +197,7 @@ export default function Purchase() {
                 <th className="text-left py-4 px-4 text-sm font-semibold text-gray-600">总金额</th>
                 <th className="text-left py-4 px-4 text-sm font-semibold text-gray-600">进货日期</th>
                 <th className="text-left py-4 px-4 text-sm font-semibold text-gray-600">保质期</th>
+                <th className="text-left py-4 px-4 text-sm font-semibold text-gray-600">登记时间</th>
               </tr>
             </thead>
             <tbody>
@@ -224,11 +225,12 @@ export default function Purchase() {
                     </td>
                     <td className="py-4 px-4 text-gray-700">{record.purchaseDate}</td>
                     <td className="py-4 px-4 text-gray-700">{record.expiryDate}</td>
+                    <td className="py-4 px-4 text-gray-500 text-sm">{formatDateTime(record.createdAt)}</td>
                   </tr>
                 ))
               ) : (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-gray-400">
+                  <td colSpan={8} className="py-12 text-center text-gray-400">
                     <Package className="w-12 h-12 mx-auto mb-2 opacity-50" />
                     <p>暂无进货记录</p>
                   </td>
@@ -279,7 +281,7 @@ export default function Purchase() {
                   className="p-3 text-left bg-gray-50 hover:bg-orange-50 rounded-lg transition-colors"
                 >
                   <p className="font-medium text-gray-800">{product.name}</p>
-                  <p className="text-xs text-gray-500">当前库存: {product.stock} 件</p>
+                  <p className="text-xs text-gray-500">当前库存: {getProductStock(product.id)} 件</p>
                 </button>
               ))}
             </div>

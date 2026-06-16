@@ -1,8 +1,18 @@
 import { create } from 'zustand';
-import type { SalesRecord, WeeklyReportData } from '@/types';
+import type { SalesRecord, WeeklyReportData, ReportRange } from '@/types';
+import { categoryLabels } from '@/types';
 import { getSalesRecords, saveSalesRecords } from '@/utils/storage';
 import { generateId } from '@/utils/id';
-import { getStartOfWeek, getEndOfWeek, isDateInRange, isToday } from '@/utils/date';
+import {
+  getStartOfWeek,
+  getEndOfWeek,
+  getStartOfLastWeek,
+  getEndOfLastWeek,
+  getStartOfMonth,
+  getEndOfMonth,
+  isDateInRange,
+  isToday,
+} from '@/utils/date';
 
 interface SalesStore {
   salesRecords: SalesRecord[];
@@ -10,6 +20,56 @@ interface SalesStore {
   addSalesRecord: (record: Omit<SalesRecord, 'id' | 'createdAt'>) => void;
   getTodaySales: () => { totalSales: number; totalItems: number };
   getWeeklyReport: () => WeeklyReportData;
+  getReportByRange: (range: ReportRange) => WeeklyReportData;
+}
+
+function computeReport(records: SalesRecord[]): WeeklyReportData {
+  const salesByProduct = new Map<string, number>();
+  const profitByProduct = new Map<string, number>();
+  const categoryMap = new Map<
+    string,
+    { category: any; categoryName: string; quantity: number; profit: number; sales: number }
+  >();
+  let totalSales = 0;
+  let totalProfit = 0;
+  let totalItems = 0;
+
+  records.forEach((r) => {
+    salesByProduct.set(r.productName, (salesByProduct.get(r.productName) || 0) + r.quantity);
+    profitByProduct.set(r.productName, (profitByProduct.get(r.productName) || 0) + r.profit);
+
+    if (!categoryMap.has(r.category)) {
+      categoryMap.set(r.category, {
+        category: r.category,
+        categoryName: categoryLabels[r.category],
+        quantity: 0,
+        profit: 0,
+        sales: 0,
+      });
+    }
+    const cat = categoryMap.get(r.category)!;
+    cat.quantity += r.quantity;
+    cat.profit += r.profit;
+    cat.sales += r.totalAmount;
+
+    totalSales += r.totalAmount;
+    totalProfit += r.profit;
+    totalItems += r.quantity;
+  });
+
+  const topSales = Array.from(salesByProduct.entries())
+    .map(([productName, quantity]) => ({ productName, quantity }))
+    .sort((a, b) => b.quantity - a.quantity)
+    .slice(0, 5);
+
+  const topProfit = Array.from(profitByProduct.entries())
+    .map(([productName, profit]) => ({ productName, profit }))
+    .sort((a, b) => b.profit - a.profit)
+    .slice(0, 5);
+
+  const categoryStats = Array.from(categoryMap.values()).sort((a, b) => b.sales - a.sales);
+
+  return { topSales, topProfit, categoryStats, totalSales, totalProfit, totalItems };
 }
 
 export const useSalesStore = create<SalesStore>((set, get) => ({
@@ -45,41 +105,29 @@ export const useSalesStore = create<SalesStore>((set, get) => ({
     const { salesRecords } = get();
     const startOfWeek = getStartOfWeek();
     const endOfWeek = getEndOfWeek();
+    const weekRecords = salesRecords.filter((r) => isDateInRange(r.saleDate, startOfWeek, endOfWeek));
+    return computeReport(weekRecords);
+  },
 
-    const weekRecords = salesRecords.filter((r) =>
-      isDateInRange(r.saleDate, startOfWeek, endOfWeek)
-    );
-
-    const salesByProduct = new Map<string, number>();
-    const profitByProduct = new Map<string, number>();
-    let totalSales = 0;
-    let totalProfit = 0;
-    let totalItems = 0;
-
-    weekRecords.forEach((r) => {
-      salesByProduct.set(
-        r.productName,
-        (salesByProduct.get(r.productName) || 0) + r.quantity
-      );
-      profitByProduct.set(
-        r.productName,
-        (profitByProduct.get(r.productName) || 0) + r.profit
-      );
-      totalSales += r.totalAmount;
-      totalProfit += r.profit;
-      totalItems += r.quantity;
-    });
-
-    const topSales = Array.from(salesByProduct.entries())
-      .map(([productName, quantity]) => ({ productName, quantity }))
-      .sort((a, b) => b.quantity - a.quantity)
-      .slice(0, 5);
-
-    const topProfit = Array.from(profitByProduct.entries())
-      .map(([productName, profit]) => ({ productName, profit }))
-      .sort((a, b) => b.profit - a.profit)
-      .slice(0, 5);
-
-    return { topSales, topProfit, totalSales, totalProfit, totalItems };
+  getReportByRange: (range) => {
+    const { salesRecords } = get();
+    let start: Date;
+    let end: Date;
+    switch (range) {
+      case 'lastWeek':
+        start = getStartOfLastWeek();
+        end = getEndOfLastWeek();
+        break;
+      case 'thisMonth':
+        start = getStartOfMonth();
+        end = getEndOfMonth();
+        break;
+      case 'thisWeek':
+      default:
+        start = getStartOfWeek();
+        end = getEndOfWeek();
+    }
+    const filtered = salesRecords.filter((r) => isDateInRange(r.saleDate, start, end));
+    return computeReport(filtered);
   },
 }));

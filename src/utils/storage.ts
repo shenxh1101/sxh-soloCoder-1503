@@ -5,6 +5,7 @@ const STORAGE_KEYS = {
   PURCHASE_RECORDS: 'store_purchase_records',
   SALES_RECORDS: 'store_sales_records',
   SETTINGS: 'store_settings',
+  EXPIRY_ALERT_DATE: 'store_expiry_alert_date',
 };
 
 export function getProducts(): Product[] {
@@ -69,4 +70,12 @@ export function importData(jsonString: string): boolean {
 
 export function clearAllData(): void {
   Object.values(STORAGE_KEYS).forEach(key => localStorage.removeItem(key));
+}
+
+export function getExpiryAlertLastDate(): string | null {
+  return localStorage.getItem(STORAGE_KEYS.EXPIRY_ALERT_DATE);
+}
+
+export function setExpiryAlertLastDate(dateStr: string): void {
+  localStorage.setItem(STORAGE_KEYS.EXPIRY_ALERT_DATE, dateStr);
 }

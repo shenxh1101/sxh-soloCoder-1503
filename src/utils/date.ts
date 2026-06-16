@@ -49,6 +49,34 @@ export function getEndOfWeek(date: Date = new Date()): Date {
   return end;
 }
 
+export function getStartOfLastWeek(): Date {
+  const today = new Date();
+  const lastWeekToday = new Date(today);
+  lastWeekToday.setDate(today.getDate() - 7);
+  return getStartOfWeek(lastWeekToday);
+}
+
+export function getEndOfLastWeek(): Date {
+  const start = getStartOfLastWeek();
+  const end = new Date(start);
+  end.setDate(start.getDate() + 6);
+  end.setHours(23, 59, 59, 999);
+  return end;
+}
+
+export function getStartOfMonth(date: Date = new Date()): Date {
+  const d = new Date(date);
+  d.setDate(1);
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+export function getEndOfMonth(date: Date = new Date()): Date {
+  const d = new Date(date.getFullYear(), date.getMonth() + 1, 0);
+  d.setHours(23, 59, 59, 999);
+  return d;
+}
+
 export function isDateInRange(dateStr: string, start: Date, end: Date): boolean {
   const date = new Date(dateStr);
   return date >= start && date <= end;

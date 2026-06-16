@@ -1,19 +1,35 @@
 import { useEffect, useState } from 'react';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
-import { BarChart3, TrendingUp, DollarSign, Package, Calendar } from 'lucide-react';
+import {
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell,
+  PieChart, Pie, Legend
+} from 'recharts';
+import {
+  BarChart3, TrendingUp, DollarSign, Package, Calendar, PieChart as PieChartIcon
+} from 'lucide-react';
 import { useSalesStore } from '@/store/useSalesStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
-import type { WeeklyReportData } from '@/types';
-import { getStartOfWeek, getEndOfWeek, formatDate } from '@/utils/date';
+import type { WeeklyReportData, ReportRange } from '@/types';
+import {
+  getStartOfWeek, getEndOfWeek, getStartOfLastWeek, getEndOfLastWeek,
+  getStartOfMonth, getEndOfMonth, formatDate
+} from '@/utils/date';
 import { cn } from '@/lib/utils';
 
 const SALES_COLORS = ['#FF7A00', '#FF9A3D', '#FFB971', '#FFD19F', '#FFE4CC'];
 const PROFIT_COLORS = ['#10B981', '#34D399', '#6EE7B7', '#A7F3D0', '#D1FAE5'];
+const CATEGORY_COLORS = ['#3B82F6', '#FF7A00', '#F59E0B', '#8B5CF6'];
+
+const RANGE_OPTIONS: { value: ReportRange; label: string }[] = [
+  { value: 'thisWeek', label: '本周' },
+  { value: 'lastWeek', label: '上周' },
+  { value: 'thisMonth', label: '本月' },
+];
 
 export default function Reports() {
-  const { salesRecords, loadSalesRecords, getWeeklyReport } = useSalesStore();
+  const { salesRecords, loadSalesRecords, getReportByRange } = useSalesStore();
   const { loadSettings } = useSettingsStore();
   const [reportData, setReportData] = useState<WeeklyReportData | null>(null);
+  const [range, setRange] = useState<ReportRange>('thisWeek');
 
   useEffect(() => {
     loadSalesRecords();
@@ -21,12 +37,28 @@ export default function Reports() {
   }, [loadSalesRecords, loadSettings]);
 
   useEffect(() => {
-    const data = getWeeklyReport();
+    const data = getReportByRange(range);
     setReportData(data);
-  }, [salesRecords, getWeeklyReport]);
+  }, [salesRecords, range, getReportByRange]);
 
-  const startOfWeek = formatDate(getStartOfWeek());
-  const endOfWeek = formatDate(getEndOfWeek());
+  const getRangeLabel = () => {
+    let start: Date, end: Date;
+    switch (range) {
+      case 'lastWeek':
+        start = getStartOfLastWeek();
+        end = getEndOfLastWeek();
+        break;
+      case 'thisMonth':
+        start = getStartOfMonth();
+        end = getEndOfMonth();
+        break;
+      case 'thisWeek':
+      default:
+        start = getStartOfWeek();
+        end = getEndOfWeek();
+    }
+    return `${formatDate(start)} ~ ${formatDate(end)}`;
+  };
 
   const CustomTooltip = ({ active, payload, label }: any) => {
     if (active && payload && payload.length) {
@@ -34,8 +66,26 @@ export default function Reports() {
         <div className="bg-white p-3 rounded-lg shadow-lg border border-gray-100">
           <p className="font-medium text-gray-800">{label}</p>
           <p className="text-orange-600">
-            {payload[0].name === 'quantity' ? `${payload[0].value} 件` : `¥${payload[0].value.toFixed(2)}`}
+            {payload[0].name === 'quantity' ? `${payload[0].value} 件` :
+              payload[0].name === 'profit' ? `¥${payload[0].value.toFixed(2)}` :
+                payload[0].name === 'sales' ? `¥${payload[0].value.toFixed(2)}` :
+                  `${payload[0].value}`}
           </p>
+        </div>
+      );
+    }
+    return null;
+  };
+
+  const PieTooltip = ({ active, payload }: any) => {
+    if (active && payload && payload.length) {
+      const d = payload[0].payload;
+      return (
+        <div className="bg-white p-3 rounded-lg shadow-lg border border-gray-100">
+          <p className="font-medium text-gray-800">{d.categoryName}</p>
+          <p className="text-sm text-gray-600">销量：{d.quantity} 件</p>
+          <p className="text-sm text-orange-600">销售额：¥{d.sales.toFixed(2)}</p>
+          <p className="text-sm text-green-600">利润：¥{d.profit.toFixed(2)}</p>
         </div>
       );
     }
@@ -44,22 +94,38 @@ export default function Reports() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between flex-wrap gap-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-800">报表中心</h1>
-          <p className="text-gray-500 mt-1">查看周销售数据和利润分析</p>
+          <p className="text-gray-500 mt-1">查看销售数据、利润分析和分类汇总</p>
         </div>
-        <div className="flex items-center gap-2 px-4 py-2 bg-white rounded-lg shadow-sm">
-          <Calendar className="w-4 h-4 text-gray-400" />
-          <span className="text-sm text-gray-600">{startOfWeek} ~ {endOfWeek}</span>
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex bg-gray-100 rounded-lg p-1">
+            {RANGE_OPTIONS.map((opt) => (
+              <button
+                key={opt.value}
+                onClick={() => setRange(opt.value)}
+                className={cn(
+                  'px-4 py-2 rounded-md text-sm font-medium transition-all',
+                  range === opt.value ? 'bg-white shadow text-orange-600' : 'text-gray-600 hover:text-gray-800'
+                )}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-2 px-4 py-2 bg-white rounded-lg shadow-sm">
+            <Calendar className="w-4 h-4 text-gray-400" />
+            <span className="text-sm text-gray-600">{getRangeLabel()}</span>
+          </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
         <div className="bg-gradient-to-br from-orange-500 to-orange-600 rounded-2xl p-6 text-white">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-white/80 text-sm">本周销售额</p>
+              <p className="text-white/80 text-sm">总销售额</p>
               <p className="text-3xl font-bold mt-1">
                 ¥{reportData?.totalSales.toFixed(2) || '0.00'}
               </p>
@@ -73,7 +139,7 @@ export default function Reports() {
         <div className="bg-gradient-to-br from-green-500 to-emerald-500 rounded-2xl p-6 text-white">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-white/80 text-sm">本周利润</p>
+              <p className="text-white/80 text-sm">总利润</p>
               <p className="text-3xl font-bold mt-1">
                 ¥{reportData?.totalProfit.toFixed(2) || '0.00'}
               </p>
@@ -87,13 +153,29 @@ export default function Reports() {
         <div className="bg-gradient-to-br from-blue-500 to-indigo-500 rounded-2xl p-6 text-white">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-white/80 text-sm">本周销量</p>
+              <p className="text-white/80 text-sm">总销量</p>
               <p className="text-3xl font-bold mt-1">
                 {reportData?.totalItems || 0} 件
               </p>
             </div>
             <div className="w-14 h-14 bg-white/20 rounded-2xl flex items-center justify-center">
               <Package className="w-7 h-7" />
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-gradient-to-br from-purple-500 to-violet-500 rounded-2xl p-6 text-white">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-white/80 text-sm">利润率</p>
+              <p className="text-3xl font-bold mt-1">
+                {reportData && reportData.totalSales > 0
+                  ? ((reportData.totalProfit / reportData.totalSales) * 100).toFixed(1)
+                  : '0'}%
+              </p>
+            </div>
+            <div className="w-14 h-14 bg-white/20 rounded-2xl flex items-center justify-center">
+              <TrendingUp className="w-7 h-7" />
             </div>
           </div>
         </div>
@@ -104,7 +186,7 @@ export default function Reports() {
           <div className="flex items-center justify-between mb-6">
             <h2 className="text-lg font-semibold text-gray-800 flex items-center gap-2">
               <BarChart3 className="w-5 h-5 text-orange-500" />
-              本周销量 TOP 5
+              销量 TOP 5
             </h2>
           </div>
 
@@ -169,7 +251,7 @@ export default function Reports() {
           <div className="flex items-center justify-between mb-6">
             <h2 className="text-lg font-semibold text-gray-800 flex items-center gap-2">
               <TrendingUp className="w-5 h-5 text-green-500" />
-              本周利润 TOP 5
+              利润 TOP 5
             </h2>
           </div>
 
@@ -231,9 +313,79 @@ export default function Reports() {
         </div>
       </div>
 
+      <div className="bg-white rounded-2xl p-6 shadow-sm">
+        <h2 className="text-lg font-semibold text-gray-800 mb-6 flex items-center gap-2">
+          <PieChartIcon className="w-5 h-5 text-purple-500" />
+          分类汇总
+        </h2>
+
+        {reportData?.categoryStats && reportData.categoryStats.length > 0 ? (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="h-80">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={reportData.categoryStats}
+                    cx="50%"
+                    cy="50%"
+                    labelLine={false}
+                    label={({ categoryName, percent }) => `${categoryName} ${(percent * 100).toFixed(0)}%`}
+                    outerRadius={100}
+                    dataKey="sales"
+                  >
+                    {reportData.categoryStats.map((entry, index) => (
+                      <Cell key={`cell-${index}`} fill={CATEGORY_COLORS[index % CATEGORY_COLORS.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip content={<PieTooltip />} />
+                  <Legend />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+
+            <div className="space-y-3 flex flex-col justify-center">
+              {reportData.categoryStats.map((cat, index) => (
+                <div key={cat.category} className="bg-gray-50 rounded-xl p-4">
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="w-3 h-3 rounded-full"
+                        style={{ backgroundColor: CATEGORY_COLORS[index % CATEGORY_COLORS.length] }}
+                      />
+                      <span className="font-semibold text-gray-800">{cat.categoryName}</span>
+                    </div>
+                    <span className="text-sm text-gray-500">{cat.quantity} 件</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3 text-sm">
+                    <div>
+                      <span className="text-gray-500">销售额 </span>
+                      <span className="font-semibold text-orange-600">¥{cat.sales.toFixed(2)}</span>
+                    </div>
+                    <div>
+                      <span className="text-gray-500">利润 </span>
+                      <span className="font-semibold text-green-600">¥{cat.profit.toFixed(2)}</span>
+                    </div>
+                  </div>
+                  <div className="mt-2 text-xs text-gray-400">
+                    利润率：{cat.sales > 0 ? ((cat.profit / cat.sales) * 100).toFixed(1) : '0'}%
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="h-64 flex items-center justify-center text-gray-400">
+            <div className="text-center">
+              <PieChartIcon className="w-12 h-12 mx-auto mb-2 opacity-50" />
+              <p>暂无分类数据</p>
+            </div>
+          </div>
+        )}
+      </div>
+
       {reportData && (reportData.totalSales > 0 || reportData.totalItems > 0) && (
         <div className="bg-white rounded-2xl p-6 shadow-sm">
-          <h2 className="text-lg font-semibold text-gray-800 mb-4">本周数据汇总</h2>
+          <h2 className="text-lg font-semibold text-gray-800 mb-4">数据汇总</h2>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <div className="bg-orange-50 rounded-xl p-4 text-center">
               <p className="text-sm text-orange-600">总销售额</p>

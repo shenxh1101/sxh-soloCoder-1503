@@ -1,21 +1,22 @@
 import { useEffect, useState } from 'react';
-import { Search, Filter, Warehouse, AlertTriangle, Edit2, Trash2 } from 'lucide-react';
+import { Search, Filter, Warehouse, AlertTriangle, Edit2, Trash2, ChevronDown, ChevronUp } from 'lucide-react';
 import Modal from '@/components/Modal';
 import { useProductStore } from '@/store/useProductStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
-import type { Product, ProductCategory } from '@/types';
+import type { Product, ProductCategory, ProductBatch } from '@/types';
 import { categoryLabels } from '@/types';
-import { getDaysRemaining, isExpired, formatDate } from '@/utils/date';
+import { getDaysRemaining, isExpired } from '@/utils/date';
 import { cn } from '@/lib/utils';
 
 export default function Inventory() {
-  const { products, loadProducts, updateProduct, deleteProduct } = useProductStore();
+  const { products, loadProducts, updateProduct, deleteProduct, getProductStock } = useProductStore();
   const { settings, loadSettings } = useSettingsStore();
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<ProductCategory | 'all'>('all');
   const [stockFilter, setStockFilter] = useState<'all' | 'low' | 'normal'>('all');
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState<string | null>(null);
+  const [expandedProduct, setExpandedProduct] = useState<string | null>(null);
   const [editForm, setEditForm] = useState({
     name: '',
     sellingPrice: '',
@@ -30,16 +31,20 @@ export default function Inventory() {
   const filteredProducts = products.filter((product) => {
     const matchesSearch = product.name.toLowerCase().includes(searchTerm.toLowerCase());
     const matchesCategory = categoryFilter === 'all' || product.category === categoryFilter;
+    const stock = getProductStock(product.id);
     const matchesStock = stockFilter === 'all'
       ? true
       : stockFilter === 'low'
-      ? product.stock <= settings.stockWarningThreshold
-      : product.stock > settings.stockWarningThreshold;
+      ? stock <= settings.stockWarningThreshold
+      : stock > settings.stockWarningThreshold;
     return matchesSearch && matchesCategory && matchesStock;
   });
 
   const lowStockCount = products.filter(
-    (p) => p.stock <= settings.stockWarningThreshold && p.stock > 0
+    (p) => {
+      const stock = getProductStock(p.id);
+      return stock <= settings.stockWarningThreshold && stock > 0;
+    }
   ).length;
 
   const openEditModal = (product: Product) => {
@@ -77,20 +82,27 @@ export default function Inventory() {
     setShowDeleteConfirm(null);
   };
 
-  const getStockStatus = (product: Product) => {
-    if (isExpired(product.expiryDate)) {
-      return { label: '已过期', class: 'bg-red-100 text-red-700' };
+  const getBatchStatus = (batch: ProductBatch) => {
+    if (isExpired(batch.expiryDate)) return { label: '已过期', class: 'bg-red-100 text-red-700' };
+    const daysRemaining = getDaysRemaining(batch.expiryDate);
+    if (daysRemaining <= settings.expiryWarningDays) return { label: `剩 ${daysRemaining} 天`, class: 'bg-yellow-100 text-yellow-700' };
+    return { label: '正常', class: 'bg-green-100 text-green-700' };
+  };
+
+  const getProductStatus = (product: Product) => {
+    const stock = getProductStock(product.id);
+    const sorted = [...product.batches].sort(
+      (a, b) => new Date(a.expiryDate).getTime() - new Date(b.expiryDate).getTime()
+    );
+    const earliest = sorted[0];
+
+    if (earliest && isExpired(earliest.expiryDate)) return { label: '已过期', class: 'bg-red-100 text-red-700' };
+    if (earliest) {
+      const daysRemaining = getDaysRemaining(earliest.expiryDate);
+      if (daysRemaining <= settings.expiryWarningDays) return { label: '即将过期', class: 'bg-yellow-100 text-yellow-700' };
     }
-    const daysRemaining = getDaysRemaining(product.expiryDate);
-    if (daysRemaining <= settings.expiryWarningDays) {
-      return { label: '即将过期', class: 'bg-yellow-100 text-yellow-700' };
-    }
-    if (product.stock === 0) {
-      return { label: '已售罄', class: 'bg-gray-100 text-gray-700' };
-    }
-    if (product.stock <= settings.stockWarningThreshold) {
-      return { label: '库存不足', class: 'bg-orange-100 text-orange-700' };
-    }
+    if (stock === 0) return { label: '已售罄', class: 'bg-gray-100 text-gray-700' };
+    if (stock <= settings.stockWarningThreshold) return { label: '库存不足', class: 'bg-orange-100 text-orange-700' };
     return { label: '正常', class: 'bg-green-100 text-green-700' };
   };
 
@@ -99,7 +111,7 @@ export default function Inventory() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-gray-800">库存管理</h1>
-          <p className="text-gray-500 mt-1">查看库存状态，管理商品信息</p>
+          <p className="text-gray-500 mt-1">查看库存状态，管理商品信息和批次</p>
         </div>
         <div className="flex items-center gap-4">
           <div className="bg-white rounded-xl px-6 py-3 shadow-sm">
@@ -153,12 +165,12 @@ export default function Inventory() {
           <table className="w-full">
             <thead>
               <tr className="border-b border-gray-100">
+                <th className="w-10"></th>
                 <th className="text-left py-4 px-4 text-sm font-semibold text-gray-600">商品名称</th>
                 <th className="text-left py-4 px-4 text-sm font-semibold text-gray-600">分类</th>
-                <th className="text-left py-4 px-4 text-sm font-semibold text-gray-600">库存</th>
-                <th className="text-left py-4 px-4 text-sm font-semibold text-gray-600">进价</th>
+                <th className="text-left py-4 px-4 text-sm font-semibold text-gray-600">总库存</th>
                 <th className="text-left py-4 px-4 text-sm font-semibold text-gray-600">售价</th>
-                <th className="text-left py-4 px-4 text-sm font-semibold text-gray-600">保质期</th>
+                <th className="text-left py-4 px-4 text-sm font-semibold text-gray-600">批次</th>
                 <th className="text-left py-4 px-4 text-sm font-semibold text-gray-600">状态</th>
                 <th className="text-left py-4 px-4 text-sm font-semibold text-gray-600">操作</th>
               </tr>
@@ -166,70 +178,100 @@ export default function Inventory() {
             <tbody>
               {filteredProducts.length > 0 ? (
                 filteredProducts.map((product: Product, index: number) => {
-                  const status = getStockStatus(product);
+                  const status = getProductStatus(product);
+                  const expanded = expandedProduct === product.id;
+                  const sortedBatches = [...product.batches].sort(
+                    (a, b) => new Date(a.expiryDate).getTime() - new Date(b.expiryDate).getTime()
+                  );
                   return (
-                    <tr
-                      key={product.id}
-                      className={cn(
-                        'border-b border-gray-50 hover:bg-gray-50 transition-colors',
-                        index % 2 === 0 ? 'bg-white' : 'bg-gray-50/30'
-                      )}
-                    >
-                      <td className="py-4 px-4">
-                        <span className="font-medium text-gray-800">{product.name}</span>
-                        {product.isOnPromotion && (
-                          <span className="ml-2 px-2 py-0.5 bg-red-100 text-red-600 rounded-full text-xs">促销中</span>
+                    <>
+                      <tr
+                        key={product.id}
+                        className={cn(
+                          'border-b border-gray-50 hover:bg-gray-50 transition-colors cursor-pointer',
+                          index % 2 === 0 ? 'bg-white' : 'bg-gray-50/30'
                         )}
-                      </td>
-                      <td className="py-4 px-4">
-                        <span className="px-3 py-1 bg-blue-100 text-blue-700 rounded-full text-sm font-medium">
-                          {categoryLabels[product.category]}
-                        </span>
-                      </td>
-                      <td className="py-4 px-4">
-                        <span className={cn(
-                          'font-semibold',
-                          product.stock <= settings.stockWarningThreshold ? 'text-orange-600' : 'text-gray-800'
-                        )}>
-                          {product.stock} 件
-                        </span>
-                      </td>
-                      <td className="py-4 px-4 text-gray-500">¥{product.purchasePrice.toFixed(2)}</td>
-                      <td className="py-4 px-4">
-                        <span className="font-semibold text-orange-600">¥{product.sellingPrice.toFixed(2)}</span>
-                      </td>
-                      <td className="py-4 px-4">
-                        <div>
-                          <p className="text-gray-700">{product.expiryDate}</p>
-                          <p className="text-xs text-gray-400">
-                            还剩 {getDaysRemaining(product.expiryDate)} 天
-                          </p>
-                        </div>
-                      </td>
-                      <td className="py-4 px-4">
-                        <span className={cn('px-3 py-1 rounded-full text-sm font-medium', status.class)}>
-                          {status.label}
-                        </span>
-                      </td>
-                      <td className="py-4 px-4">
-                        <div className="flex items-center gap-2">
-                          <button
-                            onClick={() => openEditModal(product)}
-                            className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
-                            title="编辑"
-                          >
-                            <Edit2 className="w-4 h-4" />
-                          </button>
-                          <button
-                            onClick={() => setShowDeleteConfirm(product.id)}
-                            className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                            title="删除"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
+                        onClick={() => setExpandedProduct(expanded ? null : product.id)}
+                      >
+                        <td className="py-4 px-2">
+                          {expanded ? <ChevronUp className="w-4 h-4 text-gray-400" /> : <ChevronDown className="w-4 h-4 text-gray-400" />}
+                        </td>
+                        <td className="py-4 px-4">
+                          <span className="font-medium text-gray-800">{product.name}</span>
+                          {product.isOnPromotion && (
+                            <span className="ml-2 px-2 py-0.5 bg-red-100 text-red-600 rounded-full text-xs">促销中</span>
+                          )}
+                        </td>
+                        <td className="py-4 px-4">
+                          <span className="px-3 py-1 bg-blue-100 text-blue-700 rounded-full text-sm font-medium">
+                            {categoryLabels[product.category]}
+                          </span>
+                        </td>
+                        <td className="py-4 px-4">
+                          <span className={cn(
+                            'font-semibold',
+                            getProductStock(product.id) <= settings.stockWarningThreshold ? 'text-orange-600' : 'text-gray-800'
+                          )}>
+                            {getProductStock(product.id)} 件
+                          </span>
+                        </td>
+                        <td className="py-4 px-4">
+                          <span className="font-semibold text-orange-600">
+                            ¥{(product.isOnPromotion && product.promotionPrice ? product.promotionPrice : product.sellingPrice).toFixed(2)}
+                          </span>
+                        </td>
+                        <td className="py-4 px-4 text-gray-700">{product.batches.length} 个</td>
+                        <td className="py-4 px-4">
+                          <span className={cn('px-3 py-1 rounded-full text-sm font-medium', status.class)}>
+                            {status.label}
+                          </span>
+                        </td>
+                        <td className="py-4 px-4">
+                          <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                            <button
+                              onClick={() => openEditModal(product)}
+                              className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                              title="编辑"
+                            >
+                              <Edit2 className="w-4 h-4" />
+                            </button>
+                            <button
+                              onClick={() => setShowDeleteConfirm(product.id)}
+                              className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                              title="删除"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                      {expanded && sortedBatches.length > 0 && (
+                        <tr key={`${product.id}-batches`} className="bg-gray-50/60">
+                          <td colSpan={8} className="py-4 px-8">
+                            <div className="text-xs text-gray-500 mb-3">批次明细（按到期时间排序）：</div>
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                              {sortedBatches.map((batch) => {
+                                const bs = getBatchStatus(batch);
+                                return (
+                                  <div key={batch.id} className="bg-white rounded-lg p-3 border border-gray-200">
+                                    <div className="flex items-center justify-between mb-2">
+                                      <span className="text-xs text-gray-500">批次号 {batch.id.slice(0, 8)}</span>
+                                      <span className={cn('px-2 py-0.5 rounded-full text-xs font-medium', bs.class)}>{bs.label}</span>
+                                    </div>
+                                    <div className="grid grid-cols-2 gap-2 text-sm">
+                                      <div><span className="text-gray-500">数量：</span><span className="font-medium text-gray-800">{batch.quantity} 件</span></div>
+                                      <div><span className="text-gray-500">进价：</span><span className="font-medium text-gray-800">¥{batch.purchasePrice.toFixed(2)}</span></div>
+                                      <div><span className="text-gray-500">进货：</span><span className="text-gray-700">{batch.purchaseDate}</span></div>
+                                      <div><span className="text-gray-500">到期：</span><span className="text-gray-700">{batch.expiryDate}</span></div>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </>
                   );
                 })
               ) : (
@@ -289,24 +331,15 @@ export default function Inventory() {
               </div>
             </div>
             <div className="bg-gray-50 rounded-xl p-4">
-              <p className="text-sm text-gray-500">当前信息</p>
-              <div className="grid grid-cols-2 gap-4 mt-2 text-sm">
-                <div>
-                  <span className="text-gray-500">进价：</span>
-                  <span className="font-medium">¥{editingProduct.purchasePrice.toFixed(2)}</span>
-                </div>
-                <div>
-                  <span className="text-gray-500">当前库存：</span>
-                  <span className="font-medium">{editingProduct.stock} 件</span>
-                </div>
-                <div>
-                  <span className="text-gray-500">进货日期：</span>
-                  <span className="font-medium">{editingProduct.purchaseDate}</span>
-                </div>
-                <div>
-                  <span className="text-gray-500">保质期：</span>
-                  <span className="font-medium">{editingProduct.expiryDate}</span>
-                </div>
+              <p className="text-sm text-gray-500 mb-2">当前批次信息</p>
+              <div className="space-y-1 max-h-40 overflow-y-auto">
+                {[...editingProduct.batches].sort((a, b) => new Date(a.expiryDate).getTime() - new Date(b.expiryDate).getTime()).map((b) => (
+                  <div key={b.id} className="flex justify-between text-xs py-1 border-b border-gray-100 last:border-0">
+                    <span className="text-gray-600">{b.purchaseDate} 进 {b.quantity} 件</span>
+                    <span className="text-gray-600">到期 {b.expiryDate}</span>
+                  </div>
+                ))}
+                {editingProduct.batches.length === 0 && <p className="text-xs text-gray-400">暂无批次</p>}
               </div>
             </div>
             <div className="flex gap-3 pt-4">

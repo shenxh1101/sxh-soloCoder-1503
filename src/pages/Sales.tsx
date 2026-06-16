@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Search, Filter, ShoppingCart, Minus, Plus, Check, DollarSign, Package } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Search, Filter, ShoppingCart, Minus, Plus, Check, DollarSign, Package, Tag } from 'lucide-react';
 import Modal from '@/components/Modal';
 import ProductCard from '@/components/ProductCard';
 import { useProductStore } from '@/store/useProductStore';
@@ -11,7 +12,8 @@ import { formatDate, formatDateTime } from '@/utils/date';
 import { cn } from '@/lib/utils';
 
 export default function Sales() {
-  const { products, loadProducts, updateStock } = useProductStore();
+  const navigate = useNavigate();
+  const { products, loadProducts, getProductStock, consumeStockFEFO } = useProductStore();
   const { salesRecords, loadSalesRecords, addSalesRecord, getTodaySales } = useSalesStore();
   const { settings, loadSettings } = useSettingsStore();
   const [searchTerm, setSearchTerm] = useState('');
@@ -29,7 +31,7 @@ export default function Sales() {
 
   const todaySales = getTodaySales();
 
-  const availableProducts = products.filter((p) => p.stock > 0);
+  const availableProducts = products.filter((p) => getProductStock(p.id) > 0);
 
   const filteredProducts = availableProducts.filter((product) => {
     const matchesSearch = product.name.toLowerCase().includes(searchTerm.toLowerCase());
@@ -48,26 +50,36 @@ export default function Sales() {
     setSaleQuantity(1);
   };
 
+  const getEffectivePrice = (product: Product) =>
+    product.isOnPromotion && product.promotionPrice ? product.promotionPrice : product.sellingPrice;
+
   const handleSale = () => {
     if (!selectedProduct) return;
-    if (saleQuantity > selectedProduct.stock) {
+    const stock = getProductStock(selectedProduct.id);
+    if (saleQuantity > stock) {
       alert('库存不足！');
       return;
     }
 
-    const unitPrice = selectedProduct.sellingPrice;
-    const totalAmount = unitPrice * saleQuantity;
-    const profit = (unitPrice - selectedProduct.purchasePrice) * saleQuantity;
+    const op = consumeStockFEFO(selectedProduct.id, saleQuantity);
+    if (!op.success) {
+      alert('库存扣减失败，请检查库存！');
+      return;
+    }
 
-    updateStock(selectedProduct.id, -saleQuantity);
+    const unitPrice = getEffectivePrice(selectedProduct);
+    const totalAmount = unitPrice * saleQuantity;
+    const profit = totalAmount - op.totalCost;
+    const mainBatch = op.batchesUsed[0];
 
     addSalesRecord({
       productId: selectedProduct.id,
+      batchId: mainBatch?.batchId,
       productName: selectedProduct.name,
       category: selectedProduct.category,
       quantity: saleQuantity,
       unitPrice,
-      costPrice: selectedProduct.purchasePrice,
+      costPrice: op.avgCostPrice,
       totalAmount,
       profit,
       isPromotion: selectedProduct.isOnPromotion,
@@ -82,21 +94,24 @@ export default function Sales() {
   };
 
   const quickSell = (product: Product) => {
-    if (product.stock <= 0) return;
+    if (getProductStock(product.id) <= 0) return;
 
-    const unitPrice = product.sellingPrice;
+    const op = consumeStockFEFO(product.id, 1);
+    if (!op.success) return;
+
+    const unitPrice = getEffectivePrice(product);
     const totalAmount = unitPrice;
-    const profit = unitPrice - product.purchasePrice;
-
-    updateStock(product.id, -1);
+    const profit = totalAmount - op.totalCost;
+    const mainBatch = op.batchesUsed[0];
 
     addSalesRecord({
       productId: product.id,
+      batchId: mainBatch?.batchId,
       productName: product.name,
       category: product.category,
       quantity: 1,
       unitPrice,
-      costPrice: product.purchasePrice,
+      costPrice: op.avgCostPrice,
       totalAmount,
       profit,
       isPromotion: product.isOnPromotion,
@@ -199,7 +214,11 @@ export default function Sales() {
               <div className="text-center py-12 text-gray-400">
                 <ShoppingCart className="w-16 h-16 mx-auto mb-4 opacity-50" />
                 <p className="text-lg">暂无可销售的商品</p>
-                <p className="text-sm mt-1">请先去进货吧！</p>
+                <p className="text-sm mt-1">
+                  <button onClick={() => navigate('/purchase')} className="text-orange-500 hover:underline">
+                    请先去进货吧！
+                  </button>
+                </p>
               </div>
             )}
           </>
@@ -230,7 +249,9 @@ export default function Sales() {
                       <td className="py-4 px-4">
                         <span className="font-medium text-gray-800">{record.productName}</span>
                         {record.isPromotion && (
-                          <span className="ml-2 px-2 py-0.5 bg-red-100 text-red-600 rounded-full text-xs">促销</span>
+                          <span className="ml-2 px-2 py-0.5 bg-red-100 text-red-600 rounded-full text-xs inline-flex items-center gap-1">
+                            <Tag className="w-3 h-3" />促销
+                          </span>
                         )}
                       </td>
                       <td className="py-4 px-4">
@@ -275,8 +296,15 @@ export default function Sales() {
               <h3 className="text-xl font-bold text-gray-800 mb-1">{selectedProduct.name}</h3>
               <p className="text-gray-500">{categoryLabels[selectedProduct.category]}</p>
               <div className="mt-4">
-                <p className="text-4xl font-bold text-orange-600">¥{selectedProduct.sellingPrice.toFixed(2)}</p>
-                <p className="text-sm text-gray-500 mt-1">库存: {selectedProduct.stock} 件</p>
+                <p className="text-4xl font-bold text-orange-600">
+                  ¥{getEffectivePrice(selectedProduct).toFixed(2)}
+                </p>
+                {selectedProduct.isOnPromotion && selectedProduct.promotionPrice && (
+                  <p className="text-sm text-gray-400 line-through">
+                    原价 ¥{selectedProduct.sellingPrice.toFixed(2)}
+                  </p>
+                )}
+                <p className="text-sm text-gray-500 mt-1">库存: {getProductStock(selectedProduct.id)} 件</p>
               </div>
             </div>
 
@@ -289,7 +317,7 @@ export default function Sales() {
               </button>
               <span className="text-3xl font-bold text-gray-800 w-16 text-center">{saleQuantity}</span>
               <button
-                onClick={() => setSaleQuantity(Math.min(selectedProduct.stock, saleQuantity + 1))}
+                onClick={() => setSaleQuantity(Math.min(getProductStock(selectedProduct.id), saleQuantity + 1))}
                 className="w-12 h-12 bg-orange-100 rounded-full flex items-center justify-center hover:bg-orange-200 transition-colors active:scale-95"
               >
                 <Plus className="w-5 h-5 text-orange-600" />
@@ -299,7 +327,7 @@ export default function Sales() {
             <div className="bg-gray-50 rounded-xl p-4 text-center">
               <p className="text-sm text-gray-500">应收金额</p>
               <p className="text-3xl font-bold text-orange-600 mt-1">
-                ¥{(selectedProduct.sellingPrice * saleQuantity).toFixed(2)}
+                ¥{(getEffectivePrice(selectedProduct) * saleQuantity).toFixed(2)}
               </p>
             </div>
 
@@ -328,7 +356,7 @@ export default function Sales() {
             <Check className="w-10 h-10 text-green-500" />
           </div>
           <h3 className="text-xl font-bold text-gray-800 mb-1">销售成功！</h3>
-          <p className="text-gray-500">已自动扣减库存</p>
+          <p className="text-gray-500">已按最早到期批次自动扣减库存</p>
         </div>
       </Modal>
     </div>
